@@ -25,6 +25,9 @@ return {
 
       require('mason-tool-installer').setup {
         ensure_installed = require('nvim-personal.tools').mason_packages,
+        -- bootstrap.sh installs the list itself and waits for it; a second
+        -- background install on startup would race it.
+        run_on_start = vim.env.NVIM_PERSONAL_BOOTSTRAP ~= '1',
         -- The list holds Mason package names, so the lspconfig/dap name-mapping bridges are not needed.
         integrations = {
           ['mason-lspconfig'] = false,
