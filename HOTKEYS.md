@@ -42,14 +42,14 @@ lua/vim-options.lua
 Managed in:
 
 ```text
-lua/health.lua
+lua/nvim-personal/health.lua
 lua/vim-options.lua
 ```
 
 | Command | Action |
 |---|---|
-| `:ConfigHealth` | Run custom Neovim environment health check |
-| `:lua require('health').check()` | Run custom health check manually |
+| `:checkhealth nvim-personal` | Run the config health check |
+| `:ConfigHealth` | Alias for `:checkhealth nvim-personal` |
 
 No hotkey is currently assigned.
 
@@ -130,13 +130,12 @@ Recommended mappings:
 
 | Key | Mode | Action |
 |---|---:|---|
-| `<leader>mp` | Normal | Toggle Markdown Preview |
+| `<leader>mp` | Normal | Open Vivify Markdown preview |
 
 Related commands:
 
 ```vim
-:MarkdownPreview
-
+:Vivify
 ```
 
 ---
@@ -221,13 +220,13 @@ lua/plugins/gitsigns.lua
 | `<leader>gr` | Visual | Reset selected hunk |
 | `<leader>gS` | Normal | Stage entire buffer |
 | `<leader>gR` | Normal | Reset entire buffer |
-| `<leader>gu` | Normal | Undo staged hunk |
+| `<leader>gu` | Normal | Stage hunk; on an already staged hunk this unstages it (toggles) |
 | `<leader>gp` | Normal | Preview hunk |
 | `<leader>gb` | Normal | Blame current line |
 | `<leader>gd` | Normal | Diff against index |
 | `<leader>gD` | Normal | Diff against last commit |
 | `<leader>gtb` | Normal | Toggle current-line blame |
-| `<leader>gtd` | Normal | Toggle deleted lines |
+| `<leader>gtd` | Normal | Preview hunk inline (shows deleted lines) |
 
 ---
 
@@ -262,12 +261,12 @@ Use these in normal mode.
 | `]F` | Normal | Go to next function end |
 | `[f` | Normal | Go to previous function start |
 | `[F` | Normal | Go to previous function end |
-| `]c` | Normal | Go to next class start |
-| `]C` | Normal | Go to next class end |
-| `[c` | Normal | Go to previous class start |
-| `[C` | Normal | Go to previous class end |
+| `]]` | Normal | Go to next class start |
+| `][` | Normal | Go to next class end |
+| `[[` | Normal | Go to previous class start |
+| `[]` | Normal | Go to previous class end |
 
-Note: `]c` and `[c` may overlap conceptually with Gitsigns Git-change navigation. In Git-tracked files, Gitsigns may take precedence.
+Note: `]c` and `[c` are not treesitter motions. They are Gitsigns next and previous hunk (see Git / Gitsigns).
 
 ---
 
@@ -383,4 +382,4 @@ After setup, quickly test:
 | `<leader>l` | File lints |
 | `<leader>db` | Debug breakpoint toggles |
 | `<leader>gs` | Git hunk stages |
-| `<leader>mp` | Markdown preview toggles |
+| `<leader>mp` | Vivify Markdown preview opens |
