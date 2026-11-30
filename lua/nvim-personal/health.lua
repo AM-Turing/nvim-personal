@@ -149,17 +149,15 @@ local function check_runtimes()
   end
 
   if not has 'java' then
-    health.warn '`java` not found (jdtls and java-debug-adapter need Java 21)'
+    health.warn '`java` not found (jdtls needs Java 25)'
   else
     local major = java_major()
     if not major then
-      health.warn '`java` found but its version could not be determined (jdtls needs Java 21)'
-    elseif major >= 21 then
+      health.warn '`java` found but its version could not be determined (jdtls needs Java 25)'
+    elseif major >= 25 then
       health.ok('java ' .. major)
-    elseif major >= 17 then
-      health.warn(('java %d found: jdtls needs Java 21'):format(major))
     else
-      health.warn(('java %d is too old: jdtls needs Java 21'):format(major))
+      health.warn(('java %d found: jdtls needs Java 25 and will not start'):format(major))
     end
   end
 

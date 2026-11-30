@@ -11,7 +11,7 @@ set -euo pipefail
 #
 # What it installs:
 #   - apt packages: build tools, git/curl, ripgrep/fd, Python venv, Ruby,
-#     luarocks, a JDK (21 preferred) and clipboard/font helpers
+#     luarocks, a JDK (25 preferred, for jdtls) and clipboard/font helpers
 #   - pinned, checksum-verified downloads under ~/tools, linked into ~/.local/bin:
 #     Neovim, Node.js, Go, the tree-sitter CLI and Vivify
 #   - JetBrainsMono Nerd Font
@@ -345,8 +345,8 @@ readonly APT_OPTIONAL=(
   lua5.1 liblua5.1-0-dev luarocks
 )
 
-# jdtls needs Java 21; take the best JDK this release carries.
-readonly JDK_CANDIDATES=(openjdk-21-jdk-headless openjdk-25-jdk-headless openjdk-17-jdk-headless default-jdk-headless)
+# jdtls (the Java LSP) needs Java 25 to run; take the newest JDK this release carries.
+readonly JDK_CANDIDATES=(openjdk-25-jdk-headless openjdk-21-jdk-headless openjdk-17-jdk-headless default-jdk-headless)
 
 apt_get() {
   "${SUDO[@]}" env DEBIAN_FRONTEND=noninteractive apt-get "$@"
@@ -385,8 +385,8 @@ install_apt_dependencies() {
   done
   if [[ -n "$jdk" ]]; then
     available+=("$jdk")
-    [[ "$jdk" == openjdk-21-* || "$jdk" == openjdk-25-* ]] ||
-      warn "Java 21 is not packaged for this release; installing $jdk. jdtls (Java LSP) needs Java 21 and will not start until you install a newer JDK."
+    [[ "$jdk" == openjdk-25-* ]] ||
+      warn "Java 25 is not packaged for this release; installing $jdk. jdtls (Java LSP) needs Java 25 and will not start until you install a newer JDK (e.g. from adoptium.net)."
   else
     unavailable+=("a JDK")
   fi
