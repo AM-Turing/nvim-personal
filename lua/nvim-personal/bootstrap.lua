@@ -114,8 +114,12 @@ function M.tools()
 
   out('Mason: %d package(s) configured, %d to install or update', #tools, #queue)
 
-  local active, next_index, done = 0, 1, 0
+  local active, next_index, done, total = 0, 1, 0, #queue
   local max_parallel = 4
+  -- GitHub's release downloads sometimes fail for a moment (an odd HTTP
+  -- status, which Mason's wget does not retry), so a failed install gets two
+  -- more tries after a pause.
+  local retry_delays = { 10, 30 }
 
   local function start_next()
     while active < max_parallel and next_index <= #queue do
@@ -123,14 +127,27 @@ function M.tools()
       next_index = next_index + 1
       active = active + 1
       local name = item.pkg.name
-      out('  installing %s%s', name, item.opts.version and (' ' .. item.opts.version) or '')
+      item.attempt = (item.attempt or 0) + 1
+      if item.attempt == 1 then
+        out('  installing %s%s', name, item.opts.version and (' ' .. item.opts.version) or '')
+      else
+        out('  retrying  %s (try %d)', name, item.attempt)
+      end
       local ok, err = pcall(item.pkg.install, item.pkg, item.opts, function(success, result)
         vim.schedule(function()
           active = active - 1
-          done = done + 1
+          local delay = retry_delays[item.attempt]
           if success then
+            done = done + 1
             out('  ok        %s', name)
+          elseif delay then
+            out('  failed    %s: %s; trying again in %ds', name, tostring(result), delay)
+            vim.defer_fn(function()
+              table.insert(queue, item)
+              start_next()
+            end, delay * 1000)
           else
+            done = done + 1
             out('  FAILED    %s: %s', name, tostring(result))
             table.insert(failures, name .. ': ' .. tostring(result))
           end
@@ -147,7 +164,7 @@ function M.tools()
 
   start_next()
   if not vim.wait(45 * MINUTE, function()
-    return done == #queue
+    return done == total
   end, 500) then
     table.insert(failures, 'timed out waiting for Mason installs')
   end
