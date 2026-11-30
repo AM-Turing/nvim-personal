@@ -161,7 +161,23 @@ local function check_runtimes()
     end
   end
 
-  check_tool { exe = 'ruby', level = 'warn', affects = 'solargraph' }
+  -- Mason's pypi installer uses python3, or python3.11 ... python3.14 when
+  -- python3 is too old; current djlint needs 3.11.
+  local best
+  for _, exe in ipairs { 'python3', 'python3.14', 'python3.13', 'python3.12', 'python3.11' } do
+    local res = has(exe) and run { exe, '-c', 'import sys; print("%d.%d.%d" % sys.version_info[:3])' }
+    local v = res and res.code == 0 and vim.version.parse(vim.trim(res.stdout)) or nil
+    if v and (not best or vim.version.gt(v, best.version)) then
+      best = { exe = exe, version = v }
+    end
+  end
+  if best and vim.version.ge(best.version, { 3, 11, 0 }) then
+    health.ok(('Python for Mason tools: %s %s'):format(best.exe, tostring(best.version)))
+  else
+    health.warn('No Python >= 3.11 found (python3 or python3.11+); djlint stays on an older release', { 'Rerun bootstrap.sh, which installs one' })
+  end
+
+  check_tool { exe = 'ruby', min = { 3, 1, 0 }, level = 'warn', affects = 'solargraph (older release used below Ruby 3.1)' }
   check_tool { exe = 'gem', level = 'warn', affects = 'solargraph' }
   check_tool { exe = 'luarocks', level = 'warn', affects = 'luacheck' }
 end

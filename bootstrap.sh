@@ -49,6 +49,22 @@ readonly TREE_SITTER_SHA256_arm64="34fcc5c4fa7bdd2058a2a45a03b6eb9a49b03a93b6d52
 readonly VIVIFY_VERSION="v0.14.0"
 readonly VIVIFY_SHA256="f88696eec6eb9f10a0ca7ac4a1803d5617e31b8b65b831f992108f983ed8b1b2"
 
+# Language runtimes, installed only where the distro's own is too old (see
+# "Language runtimes" below): jdtls needs Java 25, current djlint Python 3.11,
+# current solargraph Ruby 3.1. Each comes from the project's official release.
+readonly JAVA_MIN_MAJOR=25
+readonly TEMURIN_VERSION="25.0.5.1+2" # Eclipse Adoptium Temurin JDK
+readonly TEMURIN_SHA256_x64="760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0"
+readonly TEMURIN_SHA256_aarch64="c37879e0d08eeb1baa69fcbb7758cd455b7b1c0ceab1e2a136ccb1713c530984"
+
+readonly PYTHON_MIN="3.11"
+readonly PYTHON_VERSION="3.13.18" # python.org source release
+readonly PYTHON_SHA256="abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68"
+
+readonly RUBY_MIN="3.1"
+readonly RUBY_VERSION="3.4.9" # ruby-lang.org source release
+readonly RUBY_SHA256="7bb4d4f5e807cc27251d14d9d6086d182c5b25875191e44ab15b709cd7a7dd9c"
+
 readonly NERD_FONTS_VERSION="v3.5.1"
 readonly NERD_FONT_SHA256="04d5e8f903693f9dd13e16f867e994834e681eb3c72c0d337a770dcda09010cf"
 
@@ -128,7 +144,9 @@ General:
 Skip steps:
   --skip-apt               apt packages
   --skip-neovim-install    Neovim release tarball
-  --skip-runtimes          Node.js, Go and tree-sitter CLI downloads
+  --skip-runtimes          Node.js, Go and tree-sitter CLI downloads, and the
+                           Java/Python/Ruby installs for releases whose own
+                           are too old
   --skip-vivify-install    Vivify binaries
   --skip-nerd-font-install JetBrainsMono Nerd Font
   --skip-python            Neovim Python provider venv
@@ -214,14 +232,26 @@ is_config_checkout() {
   [[ -f "$1/init.lua" && -f "$1/lua/nvim-personal/bootstrap.lua" ]]
 }
 
-# download URL SHA256 DEST: download to DEST and verify its checksum.
-download() {
+# fetch_verified URL SHA256 DEST: download to DEST and verify its checksum.
+# Returns non-zero (and removes DEST) on failure.
+fetch_verified() {
   local url="$1" sha="$2" dest="$3"
   log "Downloading $url"
-  curl -fsSL --retry 3 --retry-delay 2 -o "$dest" "$url" || die "Download failed: $url"
-  if ! printf '%s  %s\n' "$sha" "$dest" | sha256sum -c --status; then
-    die "Checksum mismatch for $url (expected $sha, got $(sha256sum "$dest" | cut -d' ' -f1))"
+  if ! curl -fsSL --retry 3 --retry-delay 2 -o "$dest" "$url"; then
+    warn "Download failed: $url"
+    rm -f "$dest"
+    return 1
   fi
+  if ! printf '%s  %s\n' "$sha" "$dest" | sha256sum -c --status; then
+    warn "Checksum mismatch for $url (expected $sha, got $(sha256sum "$dest" | cut -d' ' -f1))"
+    rm -f "$dest"
+    return 1
+  fi
+}
+
+# download URL SHA256 DEST: like fetch_verified, but a failure is fatal.
+download() {
+  fetch_verified "$@" || die "Could not download a verified copy of $1"
 }
 
 # install_archive LABEL URL SHA TARGET_DIR [tar options...]
@@ -270,14 +300,16 @@ version_at_least() {
 detect_arch() {
   case "$(uname -m)" in
     x86_64 | amd64)
-      NVIM_ARCH="x86_64" NODE_ARCH="x64" GO_ARCH="amd64" TS_ARCH="x64"
+      NVIM_ARCH="x86_64" NODE_ARCH="x64" GO_ARCH="amd64" TS_ARCH="x64" TEMURIN_ARCH="x64"
       NVIM_SHA256="$NVIM_SHA256_x86_64" NODE_SHA256="$NODE_SHA256_x64"
       GO_SHA256="$GO_SHA256_amd64" TREE_SITTER_SHA256="$TREE_SITTER_SHA256_x64"
+      TEMURIN_SHA256="$TEMURIN_SHA256_x64"
       ;;
     aarch64 | arm64)
-      NVIM_ARCH="arm64" NODE_ARCH="arm64" GO_ARCH="arm64" TS_ARCH="arm64"
+      NVIM_ARCH="arm64" NODE_ARCH="arm64" GO_ARCH="arm64" TS_ARCH="arm64" TEMURIN_ARCH="aarch64"
       NVIM_SHA256="$NVIM_SHA256_arm64" NODE_SHA256="$NODE_SHA256_arm64"
       GO_SHA256="$GO_SHA256_arm64" TREE_SITTER_SHA256="$TREE_SITTER_SHA256_arm64"
+      TEMURIN_SHA256="$TEMURIN_SHA256_aarch64"
       warn "arm64 support is untested. Vivify is x86_64-only and will be skipped; some Mason packages may lack arm64 builds."
       ;;
     *)
@@ -345,8 +377,16 @@ readonly APT_OPTIONAL=(
   lua5.1 liblua5.1-0-dev luarocks
 )
 
-# jdtls (the Java LSP) needs Java 25 to run; take the newest JDK this release carries.
-readonly JDK_CANDIDATES=(openjdk-25-jdk-headless openjdk-21-jdk-headless openjdk-17-jdk-headless default-jdk-headless)
+# jdtls (the Java LSP) needs Java 25. apt installs it where the release has it;
+# elsewhere ensure_java installs Temurin, and only if that fails does the newest
+# older JDK from apt go in, so that at least `java` exists.
+readonly JDK_APT="openjdk-25-jdk-headless"
+readonly JDK_FALLBACK_CANDIDATES=(openjdk-21-jdk-headless openjdk-17-jdk-headless default-jdk-headless)
+
+# Headers for building Python and Ruby from source (ensure_python, ensure_ruby).
+readonly PYTHON_BUILD_DEPS=(libssl-dev zlib1g-dev libffi-dev libbz2-dev liblzma-dev libsqlite3-dev
+  libreadline-dev libncurses-dev uuid-dev libgdbm-dev)
+readonly RUBY_BUILD_DEPS=(libssl-dev zlib1g-dev libffi-dev libyaml-dev libreadline-dev libgmp-dev)
 
 apt_get() {
   "${SUDO[@]}" env DEBIAN_FRONTEND=noninteractive apt-get "$@"
@@ -376,19 +416,10 @@ install_apt_dependencies() {
     if apt_has_candidate "$pkg"; then available+=("$pkg"); else unavailable+=("$pkg"); fi
   done
 
-  local jdk=""
-  for pkg in "${JDK_CANDIDATES[@]}"; do
-    if apt_has_candidate "$pkg"; then
-      jdk="$pkg"
-      break
-    fi
-  done
-  if [[ -n "$jdk" ]]; then
-    available+=("$jdk")
-    [[ "$jdk" == openjdk-25-* ]] ||
-      warn "Java 25 is not packaged for this release; installing $jdk. jdtls (Java LSP) needs Java 25 and will not start until you install a newer JDK (e.g. from adoptium.net)."
+  if apt_has_candidate "$JDK_APT"; then
+    available+=("$JDK_APT")
   else
-    unavailable+=("a JDK")
+    log "Java $JAVA_MIN_MAJOR is not packaged for this release; it will be installed from Eclipse Adoptium (Temurin)."
   fi
 
   log "Installing optional apt packages: ${available[*]}"
@@ -506,6 +537,311 @@ install_nerd_font() {
   fi
 }
 
+# ---------------------------------------------------------------------------
+# Language runtimes (Java, Python, Ruby)
+# ---------------------------------------------------------------------------
+#
+# Mason needs Java >= 25 (jdtls), Python >= 3.11 (djlint) and Ruby >= 3.1
+# (solargraph). Debian 12 packages Java 17 and Ubuntu 22.04 packages Python 3.10
+# and Ruby 3.0. Where the system's runtime is too old, install_runtime installs
+# the pinned upstream release as one transaction:
+#
+#   1. note which apt packages are installed;
+#   2. download (sha256-checked) and unpack or build into
+#      $TOOLS_DIR/<runtime>/<version>, next to any previous version;
+#   3. validate it in place (it must run, have the expected version and do real
+#      work: compile Java, create a venv with pip, load Ruby's native libraries);
+#   4. only then point the links in ~/.local/bin at it, and check that PATH
+#      resolves to them.
+#
+# If any step fails, the links are put back as they were, the new version's
+# directory is removed and the apt packages the step added are purged, so the
+# previous state (an older managed version, or the system runtime) stays in
+# use. Build output goes to $LOG_DIR/runtime-<name>.log.
+#
+# Once a runtime is managed here it stays managed, so update mode moves it to
+# a newly pinned version the same way.
+
+# Print the path of CMD as found on PATH without ~/.local/bin, i.e. the
+# system's own copy; fail if there is none.
+system_cmd() {
+  local parts=() dir
+  IFS=: read -ra parts <<<"$PATH"
+  for dir in "${parts[@]}"; do
+    [[ -z "$dir" || "$dir" == "$LOCAL_BIN" ]] && continue
+    if [[ -f "$dir/$1" && -x "$dir/$1" ]]; then
+      printf '%s\n' "$dir/$1"
+      return 0
+    fi
+  done
+  return 1
+}
+
+java_major_of() {
+  # `java -version` prints e.g. openjdk version "25.0.1" or "1.8.0_392" to stderr.
+  "$1" -version 2>&1 | awk -F'"' '/version "/ {n = split($2, v, "."); print (v[1] == "1" ? v[2] : v[1]); exit}'
+}
+python_version_of() { "$1" -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])' 2>/dev/null; }
+ruby_version_of() { "$1" -e 'print RUBY_VERSION' 2>/dev/null; }
+
+# True if a runtime is already managed here (some version passed validation).
+runtime_managed() { compgen -G "$TOOLS_DIR/$1/*/.nvim-personal-ok" >/dev/null; }
+
+dpkg_installed() {
+  command -v dpkg-query >/dev/null 2>&1 || return 0
+  dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 2>/dev/null | awk '$1 == "ii" {print $2}' | sort
+}
+
+# runtime_apt_install PKG...: build dependencies for a runtime. They are purged
+# again by install_runtime's rollback if the runtime does not validate.
+runtime_apt_install() {
+  if [[ "$SKIP_APT" == "true" ]]; then
+    warn "--skip-apt: not installing build dependencies ($*); the build may fail."
+    return 0
+  fi
+  apt_get install -y --no-install-recommends "$@"
+}
+
+# install_runtime NAME LABEL DIR BUILD_FN VALIDATE_FN BIN...
+# Install (or keep) the runtime in DIR and link DIR/bin/BIN into ~/.local/bin.
+# Returns non-zero after rolling back if anything failed.
+install_runtime() {
+  local name="$1" label="$2" dir="$3" build="$4" validate="$5"
+  shift 5
+  local bins=("$@")
+  local root stamp="$dir/.nvim-personal-ok" buildlog="$LOG_DIR/runtime-$name.log"
+  local fresh="false" before="$WORK_DIR/dpkg-before-$name"
+  root="$(dirname "$dir")"
+  mkdir -p "$root"
+
+  if [[ -f "$stamp" ]] && "$validate" "$dir" >>"$buildlog" 2>&1; then
+    log "$label already installed ($dir)"
+  else
+    log "Installing $label into $dir (log: $buildlog)"
+    dpkg_installed >"$before"
+    rm -rf "$dir"
+    fresh="true"
+    if ! "$build" "$dir" >>"$buildlog" 2>&1; then
+      runtime_rollback "$label" "$dir" "$before" "$buildlog" "build failed"
+      return 1
+    fi
+    if ! "$validate" "$dir" >>"$buildlog" 2>&1; then
+      runtime_rollback "$label" "$dir" "$before" "$buildlog" "validation failed"
+      return 1
+    fi
+    printf '%s\n' "$label" >"$stamp"
+  fi
+
+  # Switch the links, remembering the old targets so they can be put back.
+  local -A old_targets=()
+  local bin
+  for bin in "${bins[@]}"; do
+    old_targets[$bin]="$(readlink "$LOCAL_BIN/$bin" 2>/dev/null || true)"
+    link_bin "$dir/bin/$bin" "$bin"
+  done
+  hash -r
+
+  local problem=""
+  for bin in "${bins[@]}"; do
+    if [[ "$(command -v "$bin")" != "$LOCAL_BIN/$bin" || ! -x "$LOCAL_BIN/$bin" ]]; then
+      problem="$bin does not resolve to $LOCAL_BIN/$bin on PATH"
+      break
+    fi
+  done
+  if [[ -n "$problem" ]]; then
+    for bin in "${bins[@]}"; do
+      if [[ -n "${old_targets[$bin]}" ]]; then ln -sfn "${old_targets[$bin]}" "$LOCAL_BIN/$bin"; else rm -f "$LOCAL_BIN/$bin"; fi
+    done
+    hash -r
+    if [[ "$fresh" == "true" ]]; then
+      runtime_rollback "$label" "$dir" "$before" "$buildlog" "$problem"
+    else
+      warn "$label: $problem; previous links restored."
+    fi
+    return 1
+  fi
+
+  # The new version is live; drop any other versions.
+  find "$root" -mindepth 1 -maxdepth 1 ! -path "$dir" -exec rm -rf {} +
+  log "$label -> $LOCAL_BIN/${bins[0]}"
+}
+
+# runtime_rollback LABEL DIR DPKG_SNAPSHOT LOG REASON
+runtime_rollback() {
+  local label="$1" dir="$2" before="$3" logfile="$4" reason="$5"
+  warn "$label: $reason; rolling back (log: $logfile)"
+  rm -rf "$dir"
+  rmdir "$(dirname "$dir")" 2>/dev/null || true # only if no other version is there
+  if [[ -f "$before" && "$SKIP_APT" != "true" ]]; then
+    local added=()
+    mapfile -t added < <(comm -13 "$before" <(dpkg_installed))
+    if ((${#added[@]} > 0)); then
+      log "Removing the apt packages added for $label: ${added[*]}"
+      apt_get purge -y "${added[@]}" || warn "Could not remove ${added[*]}; remove them manually if unwanted."
+    fi
+  fi
+}
+
+# Java: Eclipse Adoptium Temurin JDK (a prebuilt, relocatable tarball).
+build_java() {
+  local dir="$1" archive="$WORK_DIR/temurin.tar.gz"
+  local major="${TEMURIN_VERSION%%.*}" tag="jdk-${TEMURIN_VERSION}" file_version="${TEMURIN_VERSION//+/_}"
+  fetch_verified "https://github.com/adoptium/temurin${major}-binaries/releases/download/${tag//+/%2B}/OpenJDK${major}U-jdk_${TEMURIN_ARCH}_linux_hotspot_${file_version}.tar.gz" \
+    "$TEMURIN_SHA256" "$archive" || return 1
+  mkdir -p "$dir" || return 1
+  tar -xzf "$archive" -C "$dir" --strip-components=1 || return 1
+}
+
+validate_java() {
+  local dir="$1" major check="$WORK_DIR/java-check"
+  major="$(java_major_of "$dir/bin/java")"
+  echo "validate_java: $dir/bin/java reports major version ${major:-unknown}"
+  [[ -n "$major" ]] && ((major >= JAVA_MIN_MAJOR)) || return 1
+  # Compile and run a class: exercises javac, the JVM and the class library.
+  rm -rf "$check" && mkdir -p "$check" || return 1
+  printf 'public class Check { public static void main(String[] a) { System.out.println("java-ok"); } }\n' >"$check/Check.java"
+  "$dir/bin/javac" -d "$check" "$check/Check.java" || return 1
+  [[ "$("$dir/bin/java" -cp "$check" Check)" == "java-ok" ]]
+}
+
+ensure_java() {
+  local system_java major=""
+  system_java="$(system_cmd java || true)"
+  [[ -n "$system_java" ]] && major="$(java_major_of "$system_java")"
+  if ! runtime_managed java && [[ -n "$major" ]] && ((major >= JAVA_MIN_MAJOR)); then
+    log "Java: system java $major ($system_java)"
+    return
+  fi
+
+  if install_runtime java "Temurin JDK $TEMURIN_VERSION" "$TOOLS_DIR/java/jdk-$TEMURIN_VERSION" \
+    build_java validate_java java javac jar jshell; then
+    return
+  fi
+
+  fail_step "Could not install Java $JAVA_MIN_MAJOR (Temurin $TEMURIN_VERSION); rolled back. jdtls (Java LSP) will not start."
+  if [[ -z "$system_java" && "$SKIP_APT" != "true" ]]; then
+    local pkg
+    for pkg in "${JDK_FALLBACK_CANDIDATES[@]}"; do
+      if apt_has_candidate "$pkg"; then
+        warn "Installing $pkg from apt so that at least an older java is available."
+        apt_get install -y --no-install-recommends "$pkg" || warn "Installing $pkg failed."
+        break
+      fi
+    done
+  fi
+}
+
+# Python: built from the python.org source release with `make altinstall`, so it
+# provides python3.X only and never replaces the system's python3. Mason looks
+# for python3.11 ... python3.14 when python3 is too old for a package.
+readonly PYTHON_MM="${PYTHON_VERSION%.*}"
+
+build_python() {
+  local dir="$1" archive="$WORK_DIR/Python-$PYTHON_VERSION.tar.xz" src="$WORK_DIR/python-src"
+  runtime_apt_install "${PYTHON_BUILD_DEPS[@]}" || return 1
+  fetch_verified "https://www.python.org/ftp/python/$PYTHON_VERSION/Python-$PYTHON_VERSION.tar.xz" \
+    "$PYTHON_SHA256" "$archive" || return 1
+  rm -rf "$src" && mkdir -p "$src" || return 1
+  tar -xJf "$archive" -C "$src" --strip-components=1 || return 1
+  (
+    cd "$src" &&
+      ./configure --prefix="$dir" --with-ensurepip=install &&
+      make -j"$(nproc)" &&
+      make altinstall
+  ) || return 1
+  rm -rf "$src"
+}
+
+validate_python() {
+  local dir="$1" py="$1/bin/python$PYTHON_MM" venv="$WORK_DIR/python-check" version
+  version="$(python_version_of "$py")"
+  echo "validate_python: $py reports ${version:-nothing}"
+  [[ -n "$version" ]] && version_at_least "$version" "$PYTHON_MIN" || return 1
+  # Modules a source build silently omits when a -dev package is missing.
+  "$py" -c 'import ssl, sqlite3, zlib, bz2, lzma, ctypes, readline, uuid, venv, ensurepip' || return 1
+  # Mason installs every Python tool into a venv of its own, with pip.
+  rm -rf "$venv"
+  "$py" -m venv "$venv" || return 1
+  "$venv/bin/python" -m pip --version || return 1
+  rm -rf "$venv"
+}
+
+ensure_python() {
+  if ! runtime_managed python; then
+    local candidate path version
+    for candidate in python3 python3.14 python3.13 python3.12 python3.11; do
+      path="$(system_cmd "$candidate" || true)"
+      [[ -n "$path" ]] || continue
+      version="$(python_version_of "$path")"
+      if [[ -n "$version" ]] && version_at_least "$version" "$PYTHON_MIN"; then
+        log "Python: system $candidate $version ($path)"
+        return
+      fi
+    done
+  fi
+
+  install_runtime python "Python $PYTHON_VERSION" "$TOOLS_DIR/python/$PYTHON_VERSION" \
+    build_python validate_python "python$PYTHON_MM" "pip$PYTHON_MM" ||
+    fail_step "Could not install Python $PYTHON_VERSION; rolled back. Mason falls back to older releases of tools that need Python $PYTHON_MIN (djlint)."
+}
+
+# Ruby: built from the ruby-lang.org source release. Its links shadow the
+# system ruby and gem, which is what Mason uses to install solargraph.
+build_ruby() {
+  local dir="$1" archive="$WORK_DIR/ruby-$RUBY_VERSION.tar.gz" src="$WORK_DIR/ruby-src"
+  runtime_apt_install "${RUBY_BUILD_DEPS[@]}" || return 1
+  fetch_verified "https://cache.ruby-lang.org/pub/ruby/${RUBY_VERSION%.*}/ruby-$RUBY_VERSION.tar.gz" \
+    "$RUBY_SHA256" "$archive" || return 1
+  rm -rf "$src" && mkdir -p "$src" || return 1
+  tar -xzf "$archive" -C "$src" --strip-components=1 || return 1
+  (
+    cd "$src" &&
+      ./configure --prefix="$dir" --disable-install-doc &&
+      make -j"$(nproc)" &&
+      make install
+  ) || return 1
+  rm -rf "$src"
+}
+
+validate_ruby() {
+  local dir="$1" version
+  version="$(ruby_version_of "$dir/bin/ruby")"
+  echo "validate_ruby: $dir/bin/ruby reports ${version:-nothing}"
+  [[ -n "$version" ]] && version_at_least "$version" "$RUBY_MIN" || return 1
+  # Native extensions a source build silently omits when a -dev package is
+  # missing; gem installs need all three.
+  "$dir/bin/ruby" -ropenssl -rpsych -rzlib -e 'puts "ruby-ok"' || return 1
+  "$dir/bin/gem" --version || return 1
+  local bin
+  for bin in bundle irb erb rake; do [[ -x "$dir/bin/$bin" ]] || return 1; done
+}
+
+ensure_ruby() {
+  if ! runtime_managed ruby; then
+    local system_ruby version=""
+    system_ruby="$(system_cmd ruby || true)"
+    [[ -n "$system_ruby" ]] && version="$(ruby_version_of "$system_ruby")"
+    if [[ -n "$version" ]] && version_at_least "$version" "$RUBY_MIN"; then
+      log "Ruby: system ruby $version ($system_ruby)"
+      return
+    fi
+  fi
+
+  install_runtime ruby "Ruby $RUBY_VERSION" "$TOOLS_DIR/ruby/$RUBY_VERSION" \
+    build_ruby validate_ruby ruby gem bundle irb erb rake ||
+    fail_step "Could not install Ruby $RUBY_VERSION; rolled back. Mason falls back to an older solargraph that supports the system Ruby."
+}
+
+install_language_runtimes() {
+  if [[ "$SKIP_RUNTIMES" == "true" ]]; then
+    warn "Skipping Java, Python and Ruby checks. jdtls needs java >= $JAVA_MIN_MAJOR, djlint python >= $PYTHON_MIN, solargraph ruby >= $RUBY_MIN."
+    return
+  fi
+  ensure_java
+  ensure_python
+  ensure_ruby
+}
+
 ensure_fd() {
   if ! command -v fd >/dev/null 2>&1 && command -v fdfind >/dev/null 2>&1; then
     link_bin "$(command -v fdfind)" fd
@@ -550,7 +886,8 @@ write_rc_block() {
   cat >>"$tmp" <<EOF
 $RC_BEGIN
 # Managed by nvim-personal bootstrap.sh; changes inside this block are overwritten.
-# Neovim, Node.js, Go, tree-sitter and Vivify are linked into ~/.local/bin.
+# Neovim, Node.js, Go, tree-sitter, Vivify and, where the distro's are too old,
+# Java, Python 3.x and Ruby are linked into ~/.local/bin.
 case ":\$PATH:" in
   *":\$HOME/.local/bin:"*) ;;
   *) export PATH="\$HOME/.local/bin:\$PATH" ;;
@@ -758,7 +1095,7 @@ run_neovim_steps() {
     return
   fi
 
-  log "Smoke test: open Markdown, Go, Lua and shell files"
+  log "Smoke test: open Markdown, Go, Lua, shell, Java, Ruby and HTML files"
   nvim_step smoke || fail_step "Smoke test found problems (log: $LOG_DIR/smoke.log)."
 
   log "Writing health reports"
@@ -786,7 +1123,7 @@ print_summary() {
 nvim-personal $MODE finished.
 
 Logs:     $LOG_DIR
-Binaries: $LOCAL_BIN (nvim, node, npm, go, tree-sitter, viv)
+Binaries: $LOCAL_BIN (nvim, node, npm, go, tree-sitter, viv; java, python3.x, ruby where the system's are too old)
 
 Open a new shell (or: source ~/.bashrc) so ~/.local/bin is on PATH, then:
 
@@ -830,6 +1167,7 @@ main() {
   install_apt_dependencies
   install_neovim
   install_runtimes
+  install_language_runtimes
   install_vivify
   install_nerd_font
   ensure_fd

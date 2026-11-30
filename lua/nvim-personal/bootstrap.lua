@@ -93,8 +93,15 @@ function M.tools()
       table.insert(failures, name .. ': not in the Mason registry')
     else
       local pkg = registry.get_package(name)
+      local fallback = require('nvim-personal.tools').fallback_version(name)
       if not pkg:is_installed() then
         table.insert(queue, { pkg = pkg, opts = { version = pinned_version(name) } })
+      elseif fallback and pkg:get_installed_version() == fallback and not pinned_version(name) then
+        -- Installed as the old-runtime fallback, and the runtime has since been
+        -- upgraded (bootstrap.sh installed a newer Ruby/Python): move to the latest.
+        -- This also rebuilds gems whose native extensions belong to the old Ruby.
+        out('  %s %s was the fallback for an older runtime; replacing it', name, fallback)
+        table.insert(queue, { pkg = pkg, opts = { version = pkg:get_latest_version() } })
       elseif updating() then
         local current = pkg:get_installed_version()
         local wanted = pinned_version(name) or pkg:get_latest_version()
@@ -210,6 +217,21 @@ local samples = {
   },
   { file = 'sample.lua', lsp = 'lua_ls', text = { 'local M = {}', '', 'function M.f(x)', '  return x + 1', 'end', '', 'return M' } },
   { file = 'script.sh', lsp = 'bashls', text = { '#!/usr/bin/env bash', 'set -euo pipefail', '', 'main() {', '  echo "hi"', '}', '', 'main "$@"' } },
+  -- These three prove the language runtimes bootstrap.sh may have installed:
+  -- jdtls needs Java 25, solargraph Ruby >= 3.1, and saving the HTML file runs
+  -- djlint (Python >= 3.11). No Java/Ruby treesitter parser is configured.
+  {
+    file = 'Main.java',
+    lsp = 'jdtls',
+    treesitter = false,
+    text = { 'public class Main {', '    public static void main(String[] args) {', '        System.out.println("hi");', '    }', '}' },
+  },
+  { file = 'sample.rb', lsp = 'solargraph', treesitter = false, text = { 'def greet(name)', '  puts "hi #{name}"', 'end', '', "greet('x')" } },
+  {
+    file = 'index.html',
+    lsp = 'html',
+    text = { '<!DOCTYPE html>', '<html>', '  <head><title>Smoke</title></head>', '  <body>', '    <p>hi</p>', '  </body>', '</html>' },
+  },
 }
 
 -- Lines in :messages that indicate something went wrong.
@@ -244,7 +266,7 @@ function M.smoke()
     local buf = vim.api.nvim_get_current_buf()
     local ft = vim.bo[buf].filetype
 
-    if not vim.treesitter.highlighter.active[buf] then
+    if s.treesitter ~= false and not vim.treesitter.highlighter.active[buf] then
       problem('%s: treesitter highlighting not active (filetype %s)', s.file, ft)
     end
 
