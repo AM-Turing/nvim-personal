@@ -62,6 +62,9 @@ return {
       map('n', '<leader>gtb', gitsigns.toggle_current_line_blame, 'Git: Toggle current line blame')
       -- toggle_deleted is deprecated in favour of preview_hunk_inline.
       map('n', '<leader>gtd', gitsigns.preview_hunk_inline, 'Git: Show deleted lines (inline preview)')
+
+      -- Personal hotkeys (lua/custom/keymaps.lua) win over these buffer-local ones.
+      require('nvim-personal.custom').apply_buffer_keymaps(bufnr)
     end,
   },
 }

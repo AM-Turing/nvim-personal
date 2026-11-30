@@ -290,7 +290,31 @@ local function check_treesitter()
   end
 end
 
+local function check_custom()
+  health.start 'Personal overrides (lua/custom/, kept across updates)'
+  local dir = vim.fn.stdpath 'config' .. '/lua/custom/'
+  local any = false
+  for _, name in ipairs { 'options', 'colorscheme', 'keymaps' } do
+    if vim.uv.fs_stat(dir .. name .. '.lua') then
+      any = true
+      health.info(('lua/custom/%s.lua is in use'):format(name))
+    end
+  end
+  local leader = vim.g.mapleader == ' ' and 'Space' or vim.g.mapleader
+  health.info(('Leader key: %s; colorscheme: %s'):format(tostring(leader), tostring(vim.g.colors_name)))
+  local maps, err = require('nvim-personal.custom').read_keymaps()
+  if err then
+    health.error('lua/custom/keymaps.lua is not applied: ' .. err, { 'Fix the file, or run ./update.sh --customize' })
+  elseif #maps > 0 then
+    health.ok(('%d personal hotkey(s) from lua/custom/keymaps.lua'):format(#maps))
+  end
+  if not any then
+    health.ok 'None: the defaults are in use (./bootstrap.sh --customize to change them)'
+  end
+end
+
 function M.check()
+  check_custom()
   check_neovim()
   check_core()
   check_search()

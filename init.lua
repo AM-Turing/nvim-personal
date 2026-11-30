@@ -1,6 +1,12 @@
 -- Set space as the <leader> --
 vim.g.mapleader = ' '
 vim.g.maplocalleader = ' '
+
+-- Personal overrides that must come before plugins (e.g. another leader key):
+--   ~/.config/nvim/lua/custom/options.lua  (see lua/nvim-personal/custom.lua)
+local custom = require 'nvim-personal.custom'
+custom.run 'options'
+
 -- Set the Python provider used by Neovim.
 -- This should point to the dedicated Neovim Python venv created during setup.
 vim.g.python3_host_prog = vim.fn.expand '~/.local/share/nvim/python/venv/bin/python'
@@ -43,3 +49,8 @@ require('lazy').setup {
 -- Load general Neovim options from:
 --   ~/.config/nvim/lua/vim-options.lua
 require 'vim-options'
+
+-- Personal overrides on top of the defaults (kept across updates):
+--   lua/custom/colorscheme.lua and lua/custom/keymaps.lua
+custom.run 'colorscheme'
+custom.setup_keymaps()
