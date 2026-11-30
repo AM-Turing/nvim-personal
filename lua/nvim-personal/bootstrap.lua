@@ -72,6 +72,7 @@ end
 --- Mason: install every package in nvim-personal.tools (and update in update mode).
 function M.tools()
   local tools = require('nvim-personal.tools').mason_packages
+  local pinned_version = require('nvim-personal.tools').pinned_version
   local registry = require 'mason-registry'
 
   local refreshed = false
@@ -93,11 +94,12 @@ function M.tools()
     else
       local pkg = registry.get_package(name)
       if not pkg:is_installed() then
-        table.insert(queue, { pkg = pkg, opts = {} })
+        table.insert(queue, { pkg = pkg, opts = { version = pinned_version(name) } })
       elseif updating() then
-        local current, latest = pkg:get_installed_version(), pkg:get_latest_version()
-        if current ~= latest then
-          table.insert(queue, { pkg = pkg, opts = { version = latest } })
+        local current = pkg:get_installed_version()
+        local wanted = pinned_version(name) or pkg:get_latest_version()
+        if current ~= wanted then
+          table.insert(queue, { pkg = pkg, opts = { version = wanted } })
         end
       end
     end
