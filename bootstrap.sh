@@ -133,8 +133,9 @@ General:
   --update                 Update mode: git pull ~/.config/nvim, refresh the
                            pinned tools, update plugins (rewrites lazy-lock.json),
                            Mason packages and treesitter parsers.
-  --restore-lock           With --update: restore plugins to lazy-lock.json
-                           instead of updating them.
+  --restore-lock           With --update: restore plugins to the committed
+                           lazy-lock.json instead of updating them (a local,
+                           uncommitted lockfile is saved to the log directory).
   --repo-mode ssh|https    Clone method when not run from a checkout.
   --existing-mode backup-replace|upgrade-in-place|skip
                            What to do when ~/.config/nvim already exists and
@@ -1012,36 +1013,57 @@ install_config() {
   esac
 }
 
-# Update mode: pull ~/.config/nvim. If this script is that checkout and the pull
-# changed it, re-run the new version so new pins and steps take effect.
+# Update mode rewrites lazy-lock.json (Lazy sync). Left uncommitted, that copy
+# blocks the next `git pull --ff-only` whenever the lockfile also changed
+# upstream, and would make --restore-lock restore the just-updated versions.
+# Keep it in the log directory and go back to the committed lockfile.
+reset_local_lockfile() {
+  [[ -d "$NVIM_CONFIG_DIR/.git" ]] || return 0
+  git -C "$NVIM_CONFIG_DIR" ls-files --error-unmatch lazy-lock.json >/dev/null 2>&1 || return 0
+  git -C "$NVIM_CONFIG_DIR" diff --quiet -- lazy-lock.json && return 0
+  cp "$NVIM_CONFIG_DIR/lazy-lock.json" "$LOG_DIR/lazy-lock.local.json"
+  git -C "$NVIM_CONFIG_DIR" checkout -- lazy-lock.json
+  log "lazy-lock.json had uncommitted changes (from an earlier update); saved them to $LOG_DIR/lazy-lock.local.json and reset it to the committed version."
+}
+
+# Update mode: pull ~/.config/nvim, then make sure the rest of the run uses that
+# config's own bootstrap.sh, so its pins and steps are the ones applied.
 update_config_repo() {
+  local before="" after=""
+
   if [[ "$SKIP_REPO" == "true" ]]; then
     warn "Skipping git pull."
-    return
-  fi
-  if [[ ! -d "$NVIM_CONFIG_DIR/.git" ]]; then
+    [[ "$RESTORE_LOCK" == "true" ]] && reset_local_lockfile
+  elif [[ ! -d "$NVIM_CONFIG_DIR/.git" ]]; then
     warn "$NVIM_CONFIG_DIR is not a git checkout; skipping git pull."
-    return
+  else
+    reset_local_lockfile
+    git -C "$NVIM_CONFIG_DIR" status --short
+    if confirm "Run git pull --ff-only in $NVIM_CONFIG_DIR?" "y"; then
+      before="$(git -C "$NVIM_CONFIG_DIR" rev-parse HEAD)"
+      if git -C "$NVIM_CONFIG_DIR" pull --ff-only; then
+        after="$(git -C "$NVIM_CONFIG_DIR" rev-parse HEAD)"
+      else
+        warn "git pull --ff-only failed; resolve local changes manually. Continuing with the current checkout."
+      fi
+    else
+      warn "Skipping git pull."
+    fi
   fi
 
-  git -C "$NVIM_CONFIG_DIR" status --short
-  if ! confirm "Run git pull --ff-only in $NVIM_CONFIG_DIR?" "y"; then
-    warn "Skipping git pull."
-    return
-  fi
-
-  local before after
-  before="$(git -C "$NVIM_CONFIG_DIR" rev-parse HEAD)"
-  if ! git -C "$NVIM_CONFIG_DIR" pull --ff-only; then
-    warn "git pull --ff-only failed; resolve local changes manually. Continuing with the current checkout."
-    return
-  fi
-  after="$(git -C "$NVIM_CONFIG_DIR" rev-parse HEAD)"
-
-  if [[ "$before" != "$after" ]] && same_path "$SCRIPT_DIR" "$NVIM_CONFIG_DIR"; then
+  [[ -n "${NVIM_PERSONAL_HANDED_OVER:-}" ]] && return 0
+  local target="$NVIM_CONFIG_DIR/bootstrap.sh"
+  [[ -x "$target" ]] || return 0
+  if same_path "$SCRIPT_DIR" "$NVIM_CONFIG_DIR"; then
+    # This script is the checkout: if the pull changed it, run the new version.
+    [[ -n "$after" && "$before" != "$after" ]] || return 0
     log "Config updated ($before -> $after); restarting with the new script"
-    exec "$NVIM_CONFIG_DIR/bootstrap.sh" "${ORIGINAL_ARGS[@]}" --skip-repo
+  elif ! cmp -s "$SCRIPT_DIR/$(basename -- "$SCRIPT_PATH")" "$target"; then
+    log "Continuing with $target, the script of the config being updated (it differs from $SCRIPT_DIR)"
+  else
+    return 0
   fi
+  NVIM_PERSONAL_HANDED_OVER=1 exec "$target" "${ORIGINAL_ARGS[@]}" --skip-repo
 }
 
 # ---------------------------------------------------------------------------
