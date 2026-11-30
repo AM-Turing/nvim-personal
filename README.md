@@ -8,7 +8,8 @@ Keymaps are listed in [HOTKEYS.md](HOTKEYS.md).
 
 ## Supported systems
 
-- Debian 12 or 13, Ubuntu 22.04 or 24.04, on x86_64 (tested in CI).
+- Debian 12 or 13, Ubuntu 22.04 or 24.04, on x86_64 (covered by the container
+  test matrix in `tests/container-test.sh` and CI).
 - arm64 is implemented but untested. Vivify is skipped there because it ships
   x86_64 binaries only.
 - Run as a normal user with sudo, or as root. Without sudo and not root, the
@@ -154,8 +155,9 @@ Logs from the headless steps are in
 
 Known issues:
 
-- **Java:** jdtls needs Java 21. Debian 12 packages only Java 17, so jdtls will
-  not start there. The script warns about this.
+- **Java:** jdtls needs Java 25. Debian 12 packages only Java 17, so jdtls will
+  not start there until you install a newer JDK (e.g. from adoptium.net). The
+  script warns about this.
 - **Icons look like boxes:** the terminal is not using the Nerd Font. See
   [Terminal font](#terminal-font).
 - **Vivify does not open:** check that `viv` and `vivify-server` are in
