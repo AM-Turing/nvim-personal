@@ -68,6 +68,13 @@ readonly RUBY_SHA256="7bb4d4f5e807cc27251d14d9d6086d182c5b25875191e44ab15b709cd7
 readonly NERD_FONTS_VERSION="v3.5.1"
 readonly NERD_FONT_SHA256="04d5e8f903693f9dd13e16f867e994834e681eb3c72c0d337a770dcda09010cf"
 
+# Personal settings a new machine gets (see "Personal settings" below). Choices
+# a machine already has are kept or reset only when the user says so.
+readonly DEFAULT_TERMINAL_FONT="JetBrainsMono Nerd Font Mono 11" # GNOME Terminal / Ptyxis
+readonly DEFAULT_LOGIN_SHELL="bash"
+readonly DEFAULT_LEADER=" " # Space; also set in init.lua
+readonly DEFAULT_COLORSCHEME="nightfox"
+
 # ---------------------------------------------------------------------------
 
 readonly SSH_REPO="git@github.com:AM-Turing/nvim-personal.git"
@@ -78,7 +85,10 @@ readonly NVIM_PYTHON_VENV="$HOME/.local/share/nvim/python/venv"
 readonly LOCAL_BIN="$HOME/.local/bin"
 readonly TOOLS_DIR="$HOME/tools"
 readonly FONT_DIR="$HOME/.local/share/fonts/JetBrainsMonoNerdFont"
-readonly LOG_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/nvim-personal/logs"
+readonly STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/nvim-personal"
+readonly LOG_ROOT="$STATE_ROOT/logs"
+readonly SETTINGS_RECORD="$STATE_ROOT/settings"
+readonly CUSTOM_DIR="$NVIM_CONFIG_DIR/lua/custom" # personal overrides, gitignored
 
 # Resolved before anything can change directory.
 SCRIPT_PATH="${BASH_SOURCE[0]}"
@@ -91,6 +101,7 @@ REPO_MODE=""
 EXISTING_MODE=""
 ASSUME_YES="false"
 RESTORE_LOCK="false"
+CUSTOMIZE="false"
 
 SKIP_APT="false"
 SKIP_NEOVIM_INSTALL="false"
@@ -130,7 +141,13 @@ Usage:
 
 General:
   -y, --yes                Non-interactive: accept defaults, never prompt.
-  --update                 Update mode: git pull ~/.config/nvim, refresh the
+                           Personal settings that differ from the defaults
+                           (terminal font, login shell, leader key,
+                           colorscheme, hotkeys) are kept and listed.
+  --customize              After everything is installed, walk through those
+                           personal settings (current value and default) and
+                           apply what you choose. Needs a terminal.
+  --update                Update mode: git pull ~/.config/nvim, refresh the
                            pinned tools, update plugins (rewrites lazy-lock.json),
                            Mason packages and treesitter parsers.
   --restore-lock           With --update: restore plugins to the committed
@@ -166,6 +183,7 @@ Examples:
   ./bootstrap.sh
   ./bootstrap.sh --yes --repo-mode https
   ./bootstrap.sh --update --restore-lock
+  ./update.sh --customize
 EOF
 }
 
@@ -174,6 +192,7 @@ while [[ $# -gt 0 ]]; do
     --yes | -y) ASSUME_YES="true" ;;
     --update) MODE="update" ;;
     --restore-lock) RESTORE_LOCK="true" ;;
+    --customize) CUSTOMIZE="true" ;;
     --repo-mode)
       REPO_MODE="${2:-}"
       [[ "$REPO_MODE" == "ssh" || "$REPO_MODE" == "https" ]] || die "--repo-mode must be ssh or https"
@@ -902,9 +921,664 @@ EOF
 }
 
 ensure_shell_rc() {
+  local login
+  login="$(basename "$(getent passwd "$(id -un)" | cut -d: -f7)")"
   write_rc_block "$HOME/.bashrc"
-  if [[ -f "$HOME/.zshrc" || "$(basename "${SHELL:-}")" == "zsh" ]]; then
+  if [[ -f "$HOME/.zshrc" || "$(basename "${SHELL:-}")" == "zsh" || "$login" == "zsh" ]]; then
     write_rc_block "$HOME/.zshrc"
+  fi
+  if [[ -d "$HOME/.config/fish" || "$login" == "fish" ]]; then
+    local fish_conf="$HOME/.config/fish/conf.d/nvim-personal.fish" tmp="$WORK_DIR/fish.$$"
+    mkdir -p "$(dirname "$fish_conf")"
+    # shellcheck disable=SC2016 # fish syntax, written literally
+    printf '%s\n' "# Managed by nvim-personal bootstrap.sh; overwritten on every run." \
+      'contains -- $HOME/.local/bin $PATH; or set -gx PATH $HOME/.local/bin $PATH' >"$tmp"
+    if ! cmp -s "$tmp" "$fish_conf"; then
+      mv "$tmp" "$fish_conf"
+      log "Updated PATH in $fish_conf"
+    fi
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Personal settings: terminal font, login shell, leader key, colorscheme,
+# hotkeys
+# ---------------------------------------------------------------------------
+#
+# A new machine gets the defaults at the top of this file (the DEFAULT_*
+# settings). On a machine that already has its own choices, a run never
+# silently discards them:
+#
+#   - interactive: for each setting that differs from the default, ask whether
+#     to keep it or go back to the default;
+#   - --yes: keep it, and list it in the summary;
+#   - --customize: walk through every setting instead, showing the current
+#     value and the default, and apply what is chosen.
+#
+# The Neovim side lives in ~/.config/nvim/lua/custom/ (gitignored, carried over
+# by install_config), see lua/nvim-personal/custom.lua. What this script set,
+# and the terminal font a machine had before, is recorded in $SETTINGS_RECORD.
+# The terminal font is only applied by default on the first deployment to a
+# machine (no record yet); after that a different font is a customization.
+
+SETTINGS_SUMMARY=() # lines for print_summary
+KEPT_CUSTOM=()      # customizations kept although they differ from the defaults
+TERMINALS=()
+
+record_get() {
+  [[ -f "$SETTINGS_RECORD" ]] || return 1
+  awk -v k="$1" 'index($0, k "=") == 1 {print substr($0, length(k) + 2); found = 1; exit} END {exit !found}' "$SETTINGS_RECORD"
+}
+
+record_set() {
+  mkdir -p "$(dirname "$SETTINGS_RECORD")"
+  local tmp="$SETTINGS_RECORD.tmp"
+  {
+    [[ -f "$SETTINGS_RECORD" ]] && awk -v k="$1" 'index($0, k "=") != 1' "$SETTINGS_RECORD"
+    printf '%s=%s\n' "$1" "$2"
+  } >"$tmp"
+  mv "$tmp" "$SETTINGS_RECORD"
+}
+
+# keep_customization LABEL CURRENT DEFAULT: true to keep CURRENT. Asks when
+# interactive; --yes keeps it.
+keep_customization() {
+  local label="$1" current="$2" default="$3"
+  if confirm "$label is '$current' (the default is '$default'). Keep yours?" "y"; then
+    KEPT_CUSTOM+=("$label: $current (default: $default)")
+    return 0
+  fi
+  return 1
+}
+
+# Interactive helpers for --customize. Input comes from stdin (a terminal).
+REPLY_VALUE=""
+ask() {
+  local prompt="$1" default="${2:-}" answer=""
+  if ! read -r -p "$prompt${default:+ [$default]} " answer; then
+    [[ -n "$default" || -n "$answer" ]] || die "No answer (input ended)."
+  fi
+  REPLY_VALUE="${answer:-$default}"
+}
+
+# menu_choose PROMPT: numbered menu of MENU_LABELS; option 1 is the default
+# (Enter). Sets CHOICE_KEY to the matching entry of MENU_KEYS.
+MENU_LABELS=() MENU_KEYS=() CHOICE_KEY=""
+menu_add() {
+  MENU_KEYS+=("$1")
+  MENU_LABELS+=("$2")
+}
+menu_choose() {
+  choose "$1" "${MENU_LABELS[@]}"
+  CHOICE_KEY="${MENU_KEYS[CHOICE - 1]}"
+  MENU_LABELS=() MENU_KEYS=()
+}
+
+# choose PROMPT OPTION...: numbered menu; option 1 is the default (Enter).
+# Sets CHOICE to the chosen number.
+CHOICE=0
+choose() {
+  local prompt="$1"
+  shift
+  local i
+  for ((i = 1; i <= $#; i++)); do
+    printf '  %d) %s\n' "$i" "${!i}" >&2
+  done
+  while true; do
+    ask "$prompt" "1"
+    if [[ "$REPLY_VALUE" =~ ^[0-9]+$ ]] && ((REPLY_VALUE >= 1 && REPLY_VALUE <= $#)); then
+      CHOICE="$REPLY_VALUE"
+      return
+    fi
+    printf '  Please enter a number from 1 to %d.\n' "$#" >&2
+  done
+}
+
+customize_heading() { printf '\n== %s\n' "$*" >&2; }
+
+# --- Terminal font -----------------------------------------------------------
+# GNOME Terminal keeps the font per profile (the default profile is set);
+# Ptyxis, the terminal of Ubuntu 25.10 and later, has one font for all profiles.
+
+FONT_NOTE="" # why no terminal font was set, for the summary
+
+# True when gsettings can reach this user's desktop session (also from an SSH
+# login into a machine where the user is logged in on the desktop).
+desktop_session() {
+  command -v gsettings >/dev/null 2>&1 || return 1
+  if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+    local bus="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus"
+    [[ -S "$bus" ]] || return 1
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=$bus"
+  fi
+  command -v gdbus >/dev/null 2>&1 || return 0
+  gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+    --method org.freedesktop.DBus.GetId >/dev/null 2>&1
+}
+
+detect_terminals() {
+  TERMINALS=()
+  local schemas
+  schemas="$(gsettings list-schemas 2>/dev/null || true)"
+  grep -qx 'org.gnome.Terminal.ProfilesList' <<<"$schemas" && TERMINALS+=(gnome-terminal)
+  grep -qx 'org.gnome.Ptyxis' <<<"$schemas" && TERMINALS+=(ptyxis)
+  return 0
+}
+
+terminal_label() {
+  case "$1" in
+    gnome-terminal) echo "GNOME Terminal font" ;;
+    ptyxis) echo "Ptyxis font" ;;
+  esac
+}
+
+unquote() {
+  local v="$1"
+  v="${v#\'}"
+  printf '%s\n' "${v%\'}"
+}
+
+# terminal_schema TERM: sets SCHEMA and FONT_KEY for TERM.
+SCHEMA="" FONT_KEY=""
+terminal_schema() {
+  case "$1" in
+    gnome-terminal)
+      local uuid
+      uuid="$(unquote "$(gsettings get org.gnome.Terminal.ProfilesList default 2>/dev/null)")"
+      [[ -n "$uuid" ]] || return 1
+      SCHEMA="org.gnome.Terminal.Legacy.Profile:/org/gnome/terminal/legacy/profiles:/:$uuid/"
+      FONT_KEY="font"
+      ;;
+    ptyxis) SCHEMA="org.gnome.Ptyxis" FONT_KEY="font-name" ;;
+    *) return 1 ;;
+  esac
+}
+
+# terminal_font TERM: the font TERM uses, e.g. "Monospace 12" or
+# "system font (Ubuntu Sans Mono 13)".
+terminal_font() {
+  terminal_schema "$1" || return 1
+  if [[ "$(gsettings get "$SCHEMA" use-system-font 2>/dev/null)" == "true" ]]; then
+    local sys
+    sys="$(gsettings get org.gnome.desktop.interface monospace-font-name 2>/dev/null || echo "'unknown'")"
+    printf 'system font (%s)\n' "$(unquote "$sys")"
+  else
+    unquote "$(gsettings get "$SCHEMA" "$FONT_KEY" 2>/dev/null)"
+  fi
+}
+
+set_terminal_font() {
+  local term="$1" font="$2"
+  terminal_schema "$term" || return 1
+  gsettings set "$SCHEMA" "$FONT_KEY" "$font" &&
+    gsettings set "$SCHEMA" use-system-font false &&
+    [[ "$(terminal_font "$term")" == "$font" ]]
+}
+
+font_family() { sed -E 's/ [0-9]+(\.[0-9]+)?$//' <<<"$1"; }
+font_size() { grep -oE '[0-9]+(\.[0-9]+)?$' <<<"$1" || true; }
+
+font_installed() {
+  local family
+  family="$(font_family "$1")"
+  fc-list : family 2>/dev/null | tr ',' '\n' | grep -qixF -- "$family"
+}
+
+# apply_terminal_font TERM FONT CURRENT: set FONT, remembering the font the
+# machine had before nvim-personal first changed it.
+apply_terminal_font() {
+  local term="$1" font="$2" current="$3" label
+  label="$(terminal_label "$term")"
+  if ! font_installed "$font"; then
+    fail_step "$label: '$(font_family "$font")' is not installed; left at '$current'."
+    return 1
+  fi
+  record_get "font.$term.previous" >/dev/null || record_set "font.$term.previous" "$current"
+  if set_terminal_font "$term" "$font"; then
+    record_set "font.$term" "$font"
+    SETTINGS_SUMMARY+=("$label: set to $font (was: $current)")
+    log "$label: $font (was: $current)"
+  else
+    fail_step "$label: could not set '$font'."
+    return 1
+  fi
+}
+
+# Returns non-zero (with FONT_NOTE set) when no terminal can be configured.
+terminal_fonts_available() {
+  if ! desktop_session; then
+    FONT_NOTE="no desktop session here (e.g. over SSH or in a container)"
+    return 1
+  fi
+  detect_terminals
+  if ((${#TERMINALS[@]} == 0)); then
+    FONT_NOTE="neither GNOME Terminal nor Ptyxis is installed"
+    return 1
+  fi
+}
+
+reconcile_terminal_font() {
+  terminal_fonts_available || return 0
+  local term current label
+  for term in "${TERMINALS[@]}"; do
+    label="$(terminal_label "$term")"
+    current="$(terminal_font "$term")" || {
+      warn "$label: could not read the current font; leaving it alone."
+      continue
+    }
+    if [[ "$current" == "$DEFAULT_TERMINAL_FONT" ]]; then
+      record_set "font.$term" "$current"
+      SETTINGS_SUMMARY+=("$label: $current (default)")
+    elif ! record_get "font.$term" >/dev/null; then
+      # First deployment to this machine: set the default.
+      apply_terminal_font "$term" "$DEFAULT_TERMINAL_FONT" "$current" || true
+    elif ! keep_customization "$label" "$current" "$DEFAULT_TERMINAL_FONT"; then
+      apply_terminal_font "$term" "$DEFAULT_TERMINAL_FONT" "$current" || true
+    fi
+  done
+}
+
+customize_terminal_font() {
+  customize_heading "Terminal font"
+  if ! terminal_fonts_available; then
+    printf '  Not set here: %s.\n  Select "%s" in your terminal'"'"'s preferences\n  (when you connect over SSH: on the machine you connect from).\n' \
+      "$FONT_NOTE" "$DEFAULT_TERMINAL_FONT" >&2
+    return 0
+  fi
+  local term current label previous size family
+  for term in "${TERMINALS[@]}"; do
+    label="$(terminal_label "$term")"
+    current="$(terminal_font "$term")" || continue
+    previous="$(record_get "font.$term.previous" || true)"
+    printf '%s: %s (default: %s)\n' "$label" "$current" "$DEFAULT_TERMINAL_FONT" >&2
+    if [[ "$current" == "$DEFAULT_TERMINAL_FONT" ]]; then
+      menu_add keep "Keep $current (default)"
+    else
+      menu_add keep "Keep $current"
+      menu_add default "Default: $DEFAULT_TERMINAL_FONT"
+    fi
+    menu_add size "$(font_family "$DEFAULT_TERMINAL_FONT") in another size"
+    menu_add other "Another installed font"
+    [[ -n "$previous" && "$previous" != "$current" && "$previous" != system\ font* ]] &&
+      menu_add previous "The font before nvim-personal: $previous"
+    menu_choose "Choose [1-${#MENU_KEYS[@]}]:"
+    case "$CHOICE_KEY" in
+      keep) record_set "font.$term" "$current" ;;
+      default) apply_terminal_font "$term" "$DEFAULT_TERMINAL_FONT" "$current" || true ;;
+      size)
+        while true; do
+          ask "  Size:" "$(font_size "$DEFAULT_TERMINAL_FONT")"
+          [[ "$REPLY_VALUE" =~ ^[0-9]{1,2}(\.[0-9])?$ ]] && break
+          printf '  Please enter a size such as 11 or 12.5.\n' >&2
+        done
+        apply_terminal_font "$term" "$(font_family "$DEFAULT_TERMINAL_FONT") $REPLY_VALUE" "$current" || true
+        ;;
+      other)
+        printf '  Installed monospace fonts:\n' >&2
+        fc-list :spacing=mono family 2>/dev/null | cut -d, -f1 | sort -u | sed 's/^/    /' >&2
+        while true; do
+          ask "  Font name (as listed above):" ""
+          family="$REPLY_VALUE"
+          [[ -n "$family" ]] && font_installed "$family" && break
+          printf '  "%s" is not installed; pick one from the list.\n' "$family" >&2
+        done
+        size="$(font_size "$current")"
+        ask "  Size:" "${size:-$(font_size "$DEFAULT_TERMINAL_FONT")}"
+        apply_terminal_font "$term" "$family $REPLY_VALUE" "$current" || true
+        ;;
+      previous) apply_terminal_font "$term" "$previous" "$current" || true ;;
+    esac
+  done
+}
+
+# --- Login shell -------------------------------------------------------------
+
+login_shell() { getent passwd "$(id -un)" | cut -d: -f7; }
+
+# set_login_shell NAME: install NAME if needed and make it the login shell.
+set_login_shell() {
+  local name="$1" path=""
+  if ! command -v "$name" >/dev/null 2>&1; then
+    if [[ "$SKIP_APT" == "true" ]]; then
+      fail_step "Login shell: $name is not installed (and --skip-apt was given)."
+      return 1
+    fi
+    apt_get install -y --no-install-recommends "$name" || {
+      fail_step "Login shell: could not install $name."
+      return 1
+    }
+  fi
+  # chsh only accepts shells listed in /etc/shells.
+  path="$(awk -v n="/$name" 'substr($0, length($0) - length(n) + 1) == n' /etc/shells | while read -r p; do
+    [[ -x "$p" ]] && echo "$p" && break
+  done)"
+  [[ -n "$path" ]] || path="$(command -v "$name")"
+  if [[ "$EUID" -eq 0 ]]; then
+    chsh -s "$path" "$(id -un)"
+  elif ((${#SUDO[@]} > 0)); then
+    "${SUDO[@]}" chsh -s "$path" "$(id -un)"
+  else
+    log "chsh asks for your password."
+    chsh -s "$path"
+  fi || true
+  if [[ "$(login_shell)" != "$path" ]]; then
+    fail_step "Login shell: could not change it to $path."
+    return 1
+  fi
+  SETTINGS_SUMMARY+=("Login shell: $name ($path; takes effect at your next login)")
+  log "Login shell: $path (takes effect at your next login)"
+  ensure_shell_rc
+}
+
+reconcile_login_shell() {
+  local current name
+  current="$(login_shell)"
+  name="${current##*/}"
+  [[ -n "$current" ]] || return 0
+  if [[ "$name" == "$DEFAULT_LOGIN_SHELL" ]]; then
+    SETTINGS_SUMMARY+=("Login shell: $name (default)")
+  elif ! keep_customization "Login shell" "$name" "$DEFAULT_LOGIN_SHELL"; then
+    set_login_shell "$DEFAULT_LOGIN_SHELL" || true
+  fi
+}
+
+customize_login_shell() {
+  customize_heading "Login shell"
+  local current name options=() choices=() s
+  current="$(login_shell)"
+  name="${current##*/}"
+  printf 'Login shell: %s (default: %s)\n' "$name" "$DEFAULT_LOGIN_SHELL" >&2
+  options=("Keep $name")
+  for s in bash zsh fish; do
+    [[ "$s" == "$name" ]] && continue
+    choices+=("$s")
+    if [[ "$s" == "$DEFAULT_LOGIN_SHELL" ]]; then options+=("$s (default)"); else options+=("$s"); fi
+  done
+  choose "Choose [1-${#options[@]}]:" "${options[@]}"
+  ((CHOICE == 1)) && return 0
+  set_login_shell "${choices[CHOICE - 2]}" || true
+}
+
+# --- Neovim: leader key, colorscheme, hotkeys (lua/custom/) -----------------
+
+readonly LEADER_TAG="-- nvim-personal:leader"
+readonly COLORSCHEME_TAG="-- nvim-personal:colorscheme"
+
+leader_label() {
+  case "$1" in
+    " ") echo "Space" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# The leader key set in lua/custom/options.lua, or the default.
+custom_leader() {
+  local code
+  code="$(grep -F -- "$LEADER_TAG" "$CUSTOM_DIR/options.lua" 2>/dev/null | sed -nE 's/.*nr2char\(([0-9]+)\).*/\1/p' | head -n1)"
+  if [[ -z "$code" ]]; then
+    printf '%s\n' "$DEFAULT_LEADER"
+  else
+    # shellcheck disable=SC2059 # the format is the escape for the character code
+    printf "\\x$(printf '%x' "$code")\n"
+  fi
+}
+
+custom_colorscheme() {
+  local name
+  name="$(grep -F -- "$COLORSCHEME_TAG" "$CUSTOM_DIR/colorscheme.lua" 2>/dev/null | grep -oE "colorscheme '[A-Za-z0-9_.-]+'" | head -n1 | cut -d"'" -f2)"
+  printf '%s\n' "${name:-$DEFAULT_COLORSCHEME}"
+}
+
+keymaps_template() {
+  cat <<'EOF'
+-- Personal hotkeys, kept across ./update.sh and ./bootstrap.sh runs.
+--
+-- Each entry is { mode, lhs, rhs, opts }, as for vim.keymap.set, or
+-- { mode, lhs, false } to remove a default mapping. They are applied after the
+-- defaults (and again whenever a plugin loads), so they win. The defaults are
+-- in the README's Hotkeys section; in Neovim, :map lists every mapping.
+--
+-- Examples (remove the leading "--" to use one):
+--
+--   { 'n', '<leader>w', '<cmd>write<CR>', { desc = 'Save file' } },
+--   { 'n', '<C-d>', false },  -- <C-d> scrolls down again (the default maps it to LSP definition)
+--   { 'n', 'gd', vim.lsp.buf.definition, { desc = 'LSP go to definition' } },
+
+return {
+}
+EOF
+}
+
+# True if lua/custom/keymaps.lua holds hotkeys (anything but the template).
+custom_keymaps_in_use() {
+  [[ -f "$CUSTOM_DIR/keymaps.lua" ]] && ! cmp -s <(keymaps_template) "$CUSTOM_DIR/keymaps.lua"
+}
+
+# Copy FILE to a dated backup before it is changed or removed.
+backup_custom_file() {
+  local dir
+  dir="$STATE_ROOT/backups/custom-$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$dir"
+  cp -a "$1" "$dir/"
+  log "Saved a copy of $1 in $dir"
+}
+
+# write_leader CHAR: set the leader in lua/custom/options.lua (the default
+# removes the setting again).
+write_leader() {
+  local ch="$1" file="$CUSTOM_DIR/options.lua" tmp code
+  mkdir -p "$CUSTOM_DIR"
+  [[ -f "$file" ]] && backup_custom_file "$file"
+  tmp="$(mktemp)"
+  if [[ -f "$file" ]]; then
+    grep -vF -- "$LEADER_TAG" "$file" >"$tmp" || true
+  else
+    printf '%s\n' "-- Personal options, loaded before plugins; kept across updates." >"$tmp"
+  fi
+  if [[ "$ch" != "$DEFAULT_LEADER" ]]; then
+    code="$(printf '%d' "'$ch")"
+    printf 'vim.g.mapleader = vim.fn.nr2char(%d) %s\nvim.g.maplocalleader = vim.fn.nr2char(%d) %s\n' \
+      "$code" "$LEADER_TAG" "$code" "$LEADER_TAG" >>"$tmp"
+  fi
+  if grep -qvE '^\s*(--.*)?$' "$tmp"; then
+    mv "$tmp" "$file"
+  else
+    rm -f "$tmp" "$file"
+  fi
+  SETTINGS_SUMMARY+=("Leader key: $(leader_label "$ch")")
+  log "Leader key: $(leader_label "$ch") ($file)"
+}
+
+write_colorscheme() {
+  local name="$1" file="$CUSTOM_DIR/colorscheme.lua"
+  [[ -f "$file" ]] && backup_custom_file "$file"
+  if [[ "$name" == "$DEFAULT_COLORSCHEME" ]]; then
+    rm -f "$file"
+  else
+    mkdir -p "$CUSTOM_DIR"
+    printf '%s\nvim.cmd.colorscheme '"'"'%s'"'"' %s\n' \
+      "-- Personal colorscheme, loaded after plugins; kept across updates." "$name" "$COLORSCHEME_TAG" >"$file"
+  fi
+  SETTINGS_SUMMARY+=("Colorscheme: $name")
+  log "Colorscheme: $name"
+}
+
+reset_keymaps() {
+  backup_custom_file "$CUSTOM_DIR/keymaps.lua"
+  rm -f "$CUSTOM_DIR/keymaps.lua"
+  SETTINGS_SUMMARY+=("Hotkeys: back to the defaults")
+}
+
+# nvim_eval LUA: run LUA headlessly with the config loaded; prints what it
+# writes with io.stdout:write. Fails if it calls cquit.
+nvim_eval() {
+  NVIM_PERSONAL_BOOTSTRAP=1 nvim --headless -c "lua $1" -c "qall!" 2>/dev/null
+}
+
+keymaps_problem() {
+  nvim_eval "local _, e = require('nvim-personal.custom').read_keymaps(); if e then io.stdout:write(e) end"
+}
+
+reconcile_neovim_overrides() {
+  local leader scheme
+  leader="$(custom_leader)"
+  if [[ "$leader" != "$DEFAULT_LEADER" ]] &&
+    ! keep_customization "Leader key" "$(leader_label "$leader")" "$(leader_label "$DEFAULT_LEADER")"; then
+    write_leader "$DEFAULT_LEADER"
+  fi
+  scheme="$(custom_colorscheme)"
+  if [[ "$scheme" != "$DEFAULT_COLORSCHEME" ]] &&
+    ! keep_customization "Colorscheme" "$scheme" "$DEFAULT_COLORSCHEME"; then
+    write_colorscheme "$DEFAULT_COLORSCHEME"
+  fi
+  if custom_keymaps_in_use &&
+    ! keep_customization "Hotkeys" "your lua/custom/keymaps.lua" "the built-in set"; then
+    reset_keymaps
+  fi
+}
+
+customize_leader() {
+  customize_heading "Leader key"
+  local current
+  current="$(custom_leader)"
+  printf 'Leader key: %s (default: %s). Hotkeys such as <leader>f (format) and <leader>mp (preview) start with it.\n' \
+    "$(leader_label "$current")" "$(leader_label "$DEFAULT_LEADER")" >&2
+  local key label
+  if [[ "$current" == "$DEFAULT_LEADER" ]]; then
+    menu_add keep "Keep $(leader_label "$current") (default)"
+  else
+    menu_add keep "Keep $(leader_label "$current")"
+  fi
+  for key in " " "," "\\"; do
+    [[ "$key" == "$current" ]] && continue
+    case "$key" in
+      " ") label="Space" ;;
+      ",") label=", (comma)" ;;
+      *) label="\\ (backslash)" ;;
+    esac
+    [[ "$key" == "$DEFAULT_LEADER" ]] && label+=" (default)"
+    menu_add "$key" "$label"
+  done
+  menu_add other "Another key"
+  menu_choose "Choose [1-${#MENU_KEYS[@]}]:"
+  case "$CHOICE_KEY" in
+    keep) return 0 ;;
+    other)
+      while true; do
+        ask "  Key (one character):" ""
+        [[ ${#REPLY_VALUE} -eq 1 && "$REPLY_VALUE" =~ [[:graph:]] ]] && break
+        printf '  Please type exactly one visible character.\n' >&2
+      done
+      write_leader "$REPLY_VALUE"
+      ;;
+    *) write_leader "$CHOICE_KEY" ;;
+  esac
+}
+
+customize_colorscheme() {
+  customize_heading "Colorscheme"
+  local current available=() name
+  current="$(custom_colorscheme)"
+  read -ra available <<<"$(nvim_eval "io.stdout:write(table.concat(vim.fn.getcompletion('', 'color'), ' '))" || true)"
+  printf 'Colorscheme: %s (default: %s)\n' "$current" "$DEFAULT_COLORSCHEME" >&2
+  if ((${#available[@]} > 0)); then
+    printf '  Available: %s\n' "${available[*]}" | fold -s -w 78 >&2
+  fi
+  if [[ "$current" == "$DEFAULT_COLORSCHEME" ]]; then
+    menu_add keep "Keep $current (default)"
+  else
+    menu_add keep "Keep $current"
+    menu_add default "$DEFAULT_COLORSCHEME (default)"
+  fi
+  menu_add other "Another one (type its name)"
+  menu_choose "Choose [1-${#MENU_KEYS[@]}]:"
+  case "$CHOICE_KEY" in
+    keep) return 0 ;;
+    default) write_colorscheme "$DEFAULT_COLORSCHEME" ;;
+    other)
+      while true; do
+        ask "  Name:" ""
+        name="$REPLY_VALUE"
+        if [[ "$name" =~ ^[A-Za-z0-9_.-]+$ ]] &&
+          nvim_eval "if not pcall(vim.cmd.colorscheme, '$name') then vim.cmd.cquit() end" >/dev/null; then
+          break
+        fi
+        printf '  "%s" is not an installed colorscheme.\n' "$name" >&2
+      done
+      write_colorscheme "$name"
+      ;;
+  esac
+}
+
+customize_keymaps() {
+  customize_heading "Hotkeys"
+  local file="$CUSTOM_DIR/keymaps.lua" options problem
+  if custom_keymaps_in_use; then
+    printf 'Hotkeys: the defaults plus your changes in %s\n' "$file" >&2
+    options=("Keep them" "Edit $file now" "Back to the defaults (a copy is saved)")
+  else
+    printf 'Hotkeys: the defaults (listed in the README'"'"'s Hotkeys section; :map in Neovim).\n' >&2
+    printf 'Your own go in %s, which keeps them across updates.\n' "$file" >&2
+    options=("Keep the defaults" "Add or change hotkeys now (opens $file in Neovim, with examples)")
+  fi
+  choose "Choose [1-${#options[@]}]:" "${options[@]}"
+  case "$CHOICE" in
+    1) return 0 ;;
+    3)
+      reset_keymaps
+      return 0
+      ;;
+  esac
+  mkdir -p "$CUSTOM_DIR"
+  if [[ -f "$file" ]]; then backup_custom_file "$file"; else keymaps_template >"$file"; fi
+  while true; do
+    # NVIM_PERSONAL_BOOTSTRAP=1 keeps Mason and treesitter from installing on
+    # start; their messages would otherwise interrupt the edit with a pager.
+    NVIM_PERSONAL_BOOTSTRAP=1 nvim "$file" </dev/tty >/dev/tty 2>&1 || true
+    problem="$(keymaps_problem || true)"
+    [[ -z "$problem" ]] && break
+    printf '  %s has a problem: %s\n' "$file" "$problem" >&2
+    if ! confirm "  Edit it again? (No restores the defaults)" "y"; then
+      reset_keymaps
+      return 0
+    fi
+  done
+  if custom_keymaps_in_use; then
+    SETTINGS_SUMMARY+=("Hotkeys: defaults plus $file")
+  else
+    rm -f "$file"
+  fi
+}
+
+customize_settings() {
+  if [[ ! -t 0 ]]; then
+    fail_step "--customize needs an interactive terminal; nothing was customized."
+    return
+  fi
+  cat >&2 <<EOF
+
+------------------------------------------------------------------------
+Customize: each setting shows its current value and the default.
+Press Enter to keep the current value.
+EOF
+  customize_terminal_font
+  customize_login_shell
+  if command -v nvim >/dev/null 2>&1 && [[ -f "$NVIM_CONFIG_DIR/init.lua" ]]; then
+    customize_leader
+    customize_colorscheme
+    customize_keymaps
+  else
+    warn "Neovim or its config is missing; skipping the leader key, colorscheme and hotkeys."
+  fi
+}
+
+configure_personal_settings() {
+  if [[ "$CUSTOMIZE" == "true" ]]; then
+    customize_settings
+  else
+    reconcile_terminal_font
+    reconcile_login_shell
+    reconcile_neovim_overrides
   fi
 }
 
@@ -970,6 +1644,21 @@ EOF
   done
 }
 
+# copy_config SRC DEST: install a fresh copy of the config. lua/custom/ holds a
+# machine's personal overrides, so the source's own copy (if any) is not taken.
+copy_config() {
+  cp -a "$1" "$2"
+  rm -rf "$2/lua/custom"
+}
+
+# keep_custom_dir BACKUP: bring the personal overrides back from BACKUP.
+keep_custom_dir() {
+  if [[ -d "$1/lua/custom" ]]; then
+    cp -a "$1/lua/custom" "$NVIM_CONFIG_DIR/lua/custom"
+    log "Kept your personal overrides (lua/custom/)"
+  fi
+}
+
 install_config() {
   resolve_config_source
 
@@ -982,11 +1671,12 @@ install_config() {
 
   if [[ ! -e "$NVIM_CONFIG_DIR" && ! -L "$NVIM_CONFIG_DIR" ]]; then
     log "Installing config to $NVIM_CONFIG_DIR"
-    cp -a "$CONFIG_SOURCE" "$NVIM_CONFIG_DIR"
+    copy_config "$CONFIG_SOURCE" "$NVIM_CONFIG_DIR"
     return
   fi
 
-  if diff -rq --exclude=.git "$CONFIG_SOURCE" "$NVIM_CONFIG_DIR" >/dev/null 2>&1; then
+  # lua/custom/ (personal overrides) is not part of the comparison.
+  if diff -rq --exclude=.git --exclude=custom "$CONFIG_SOURCE" "$NVIM_CONFIG_DIR" >/dev/null 2>&1; then
     log "$NVIM_CONFIG_DIR already matches $CONFIG_SOURCE"
     return
   fi
@@ -1001,13 +1691,14 @@ install_config() {
     backup-replace)
       log "Moving existing config to $backup"
       mv "$NVIM_CONFIG_DIR" "$backup"
-      cp -a "$CONFIG_SOURCE" "$NVIM_CONFIG_DIR"
+      copy_config "$CONFIG_SOURCE" "$NVIM_CONFIG_DIR"
+      keep_custom_dir "$backup"
       log "Installed config to $NVIM_CONFIG_DIR"
       ;;
     upgrade-in-place)
       log "Backing up existing config to $backup"
       cp -a "$NVIM_CONFIG_DIR" "$backup"
-      rsync -a --delete --exclude .git "$CONFIG_SOURCE/" "$NVIM_CONFIG_DIR/"
+      rsync -a --delete --exclude .git --exclude /lua/custom/ "$CONFIG_SOURCE/" "$NVIM_CONFIG_DIR/"
       log "Updated $NVIM_CONFIG_DIR in place"
       ;;
   esac
@@ -1138,6 +1829,28 @@ run_neovim_steps() {
 
 # ---------------------------------------------------------------------------
 
+print_settings_summary() {
+  printf '\nPersonal settings:\n' >&2
+  if ((${#SETTINGS_SUMMARY[@]} > 0)); then
+    printf '  %s\n' "${SETTINGS_SUMMARY[@]}" >&2
+  fi
+  if [[ -n "$FONT_NOTE" ]]; then
+    printf '  Terminal font: not set, %s. Select "%s" in your\n  terminal'"'"'s preferences (over SSH: on the machine you connect from).\n' \
+      "$FONT_NOTE" "$DEFAULT_TERMINAL_FONT" >&2
+  fi
+  if ((${#KEPT_CUSTOM[@]} > 0)); then
+    printf '\nKept your customizations (they differ from the defaults):\n' >&2
+    printf '  - %s\n' "${KEPT_CUSTOM[@]}" >&2
+    printf 'To keep or reset each one: rerun without --yes. To change them: --customize.\n' >&2
+  elif [[ "$CUSTOMIZE" != "true" ]]; then
+    printf '  To change the font, login shell, leader key, colorscheme or hotkeys: --customize\n' >&2
+  fi
+  if [[ "$CUSTOMIZE" == "true" ]]; then
+    printf '\nTo change any of these again: ./update.sh --customize (or ./bootstrap.sh --customize).\n' >&2
+    printf 'Neovim settings are in %s/ (kept across updates); restart Neovim to\nsee them. A new terminal window shows the new font.\n' "$CUSTOM_DIR" >&2
+  fi
+}
+
 print_summary() {
   cat >&2 <<EOF
 
@@ -1152,10 +1865,8 @@ Open a new shell (or: source ~/.bashrc) so ~/.local/bin is on PATH, then:
   nvim
   :checkhealth nvim-personal     (alias :ConfigHealth)
   :Lazy   :Mason   :checkhealth vim.lsp
-
-Terminal font: select "JetBrainsMono Nerd Font" in your terminal's profile
-settings so icons in Neo-tree, lualine and the dashboard render.
 EOF
+  print_settings_summary
 
   if ((${#FAILURES[@]} > 0)); then
     printf '\nCompleted with %d problem(s):\n' "${#FAILURES[@]}" >&2
@@ -1203,6 +1914,7 @@ main() {
   fi
 
   run_neovim_steps
+  configure_personal_settings
   print_summary
 
   ((${#FAILURES[@]} == 0))
