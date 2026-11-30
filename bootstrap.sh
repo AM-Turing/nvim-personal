@@ -341,7 +341,7 @@ readonly APT_OPTIONAL=(
   ripgrep fd-find jq tree wget
   xclip wl-clipboard fontconfig
   python3-dev
-  ruby-full
+  ruby-full libyaml-dev # libyaml-dev: solargraph builds psych from source
   lua5.1 liblua5.1-0-dev luarocks
 )
 
