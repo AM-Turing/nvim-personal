@@ -47,7 +47,8 @@ return {
       -- Buffer actions
       map('n', '<leader>gS', gitsigns.stage_buffer, 'Git: Stage buffer')
       map('n', '<leader>gR', gitsigns.reset_buffer, 'Git: Reset buffer')
-      map('n', '<leader>gu', gitsigns.undo_stage_hunk, 'Git: Undo stage hunk')
+      -- stage_hunk toggles: on an already staged hunk it unstages it (undo_stage_hunk is deprecated).
+      map('n', '<leader>gu', gitsigns.stage_hunk, 'Git: Unstage hunk (toggles staging)')
 
       -- Preview / blame / diff
       map('n', '<leader>gp', gitsigns.preview_hunk, 'Git: Preview hunk')
@@ -59,7 +60,8 @@ return {
 
       -- Toggles
       map('n', '<leader>gtb', gitsigns.toggle_current_line_blame, 'Git: Toggle current line blame')
-      map('n', '<leader>gtd', gitsigns.toggle_deleted, 'Git: Toggle deleted lines')
+      -- toggle_deleted is deprecated in favour of preview_hunk_inline.
+      map('n', '<leader>gtd', gitsigns.preview_hunk_inline, 'Git: Show deleted lines (inline preview)')
     end,
   },
 }
