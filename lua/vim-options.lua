@@ -18,8 +18,6 @@ end
 -- Neo-tree
 map('n', '<C-n>', '<cmd>Neotree filesystem reveal left<CR>', 'Reveal current file in Neo-tree')
 
-
-
 -- LSP keymaps
 --
 -- These mappings call the built-in Neovim LSP functions.
@@ -40,5 +38,5 @@ map('n', '<leader>mp', '<cmd>Vivify<CR>', 'Open Vivify Markdown preview')
 
 -- Health Check --
 vim.api.nvim_create_user_command('ConfigHealth', function()
-  require('health').check()
+  vim.cmd.checkhealth 'nvim-personal'
 end, {})

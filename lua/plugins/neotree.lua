@@ -5,10 +5,6 @@ return {
     'nvim-lua/plenary.nvim',
     'nvim-tree/nvim-web-devicons',
     'MunifTanjim/nui.nvim',
-
-    -- Optional image support for preview windows.
-    -- Remove this dependency if image.nvim causes issues in a VM or terminal-only setup.
-    '3rd/image.nvim',
   },
   config = function()
     require('neo-tree').setup {

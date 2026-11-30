@@ -18,17 +18,15 @@ return {
       -- Python
       python = { 'pylint' },
 
-      -- Shell
+      -- Shell (bash scripts use the `sh` filetype; shellcheck does not support zsh)
       sh = { 'shellcheck' },
-      bash = { 'shellcheck' },
-      zsh = { 'shellcheck' },
 
       -- C / C++
       c = { 'cpplint' },
       cpp = { 'cpplint' },
 
       -- Go
-      go = { 'golangci-lint' },
+      go = { 'golangcilint' },
 
       -- Docker
       dockerfile = { 'hadolint' },
@@ -47,12 +45,22 @@ return {
 
     local lint_augroup = vim.api.nvim_create_augroup('nvim_lint', { clear = true })
 
+    -- nvim-lint reports a missing executable as an error on every event, so the
+    -- automatic runs only use linters whose command is actually installed.
+    local function is_available(linter)
+      local cmd = linter.cmd
+      if type(cmd) == 'function' then
+        cmd = cmd()
+      end
+      return type(cmd) == 'string' and vim.fn.executable(cmd) == 1
+    end
+
     vim.api.nvim_create_autocmd({ 'BufEnter', 'BufWritePost', 'InsertLeave' }, {
       group = lint_augroup,
       callback = function()
-      if vim.opt_local.modifiable:get() then
-        lint.try_lint()
-      end
+        if vim.bo.modifiable then
+          lint.try_lint(nil, { filter = is_available })
+        end
       end,
     })
 

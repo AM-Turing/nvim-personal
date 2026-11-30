@@ -1,2326 +1,651 @@
-# Neovim VM Setup Guide
+<div align="center">
 
-This README documents this refactored Neovim configuration, how to install it on a fresh Debian-based VM, how to update an existing Neovim instance that already uses this layout, and how to maintain the major components. This README was created by ChatGPT. Yes, I am lazy. Sorry, not sorry.
+<h1>nvim-personal</h1>
 
-<b>Use the `bootstrap.sh` to build out this config.</b> Instructions and details are below. 
+<b>A complete Neovim setup that installs itself.</b><br>
+<b>One script, from a fresh Debian or Ubuntu machine to a working editor.</b><br><br>
 
-<b>Hotkeys are summarized in HOTKEYS.md</b>
+<a href="LICENSE.md"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-555555?style=flat-square"></a>
+<img alt="Neovim 0.12" src="https://img.shields.io/badge/Neovim-0.12-57A143?style=flat-square">
+<img alt="Debian 12 | 13" src="https://img.shields.io/badge/Debian-12%20%7C%2013-A81D33?style=flat-square">
+<img alt="Ubuntu 22.04 | 24.04 | 26.10" src="https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04%20%7C%2026.10-E95420?style=flat-square">
+<img alt="x86_64 and arm64" src="https://img.shields.io/badge/arch-x86__64%20%7C%20arm64-3157c8?style=flat-square">
+<img alt="Lua" src="https://img.shields.io/badge/Lua-2C2D72?style=flat-square"><br><br>
 
+<a href="#what-it-looks-like">What it looks like</a> · <a href="#get-started">Get started</a> · <a href="#learn-more">Learn more</a> · <a href="#hotkeys">Hotkeys</a> · <a href="#about">About</a><br><br>
 
-The configuration is based on a cleaned-up fork of Kickstart.nvim, but the active layout has been simplified so that all active plugin specs live in one directory:
+<code>git clone https://github.com/AM-Turing/nvim-personal.git ~/src/nvim-personal && cd ~/src/nvim-personal && ./bootstrap.sh</code><br><br>
 
-```text
-~/.config/nvim/lua/plugins/
-```
+<a href="docs/readme/editing.png"><img alt="Neovim editing a shell script, with the Neo-tree file explorer on the left and the statusline at the bottom" src="docs/readme/editing.png" width="900"></a>
+
+</div>
+<br>
+
+My Neovim configuration: a cleaned-up fork of kickstart.nvim with language
+servers, formatting, linting, debugging, Git and Markdown preview for about
+twenty languages. It ships with `bootstrap.sh`, which takes a fresh Debian or
+Ubuntu machine to a working editor, and `update.sh`, which keeps it current.
+
+The bootstrap does the parts that usually go wrong by hand:
+
+- *Neovim, Node.js, Go and the tree-sitter CLI* are pinned releases, checked
+  against a sha256 before anything is replaced.
+- *Every language server, formatter, linter and debug adapter* comes from
+  Mason, from one list in `lua/nvim-personal/tools.lua`.
+- *Old distro runtimes are handled:* where the release ships a Java, Python
+  or Ruby too old for the tools (Debian 12, Ubuntu 22.04), a current one is
+  installed from its official source, validated, and rolled back if it fails.
+- *It finishes what it starts:* plugins, Mason packages and treesitter parsers
+  are installed and checked before the script exits, then a smoke test opens
+  Markdown, Go, Lua, shell, Java, Ruby and HTML files and fails the run on any
+  error.
+- *It sets up the rest and respects your changes:* on a GNOME desktop the
+  terminal font is set too. If you later change the font, login shell, leader
+  key, colorscheme or hotkeys, reruns and updates keep your choices (or ask),
+  and `--customize` walks you through changing them.
 
 ---
 
-## 1. Final Directory Structure
+## What it looks like
 
-Expected layout:
+<table>
+  <tr>
+    <td align="center" width="33%"><a href="docs/readme/dashboard.png"><img src="docs/readme/dashboard.png" alt="Start screen with the NeoVim header, recent files for the current folder and recent files overall" width="280"></a><br><b>Start screen</b><br><sub>Recent files, here and everywhere</sub></td>
+    <td align="center" width="33%"><a href="docs/readme/explorer.png"><img src="docs/readme/explorer.png" alt="Neo-tree file explorer next to the start screen, with Git-ignored files marked" width="280"></a><br><b>File explorer</b><br><sub>Neo-tree with icons and Git status</sub></td>
+    <td align="center" width="33%"><a href="docs/readme/editing.png"><img src="docs/readme/editing.png" alt="Editing a shell script with treesitter highlighting and the statusline" width="280"></a><br><b>Editing</b><br><sub>Treesitter highlighting, LSP and lualine</sub></td>
+  </tr>
+</table>
 
-```text
-.
-├── doc
-│   ├── kickstart.txt
-│   └── tags
-├── init.lua
-├── lazy-lock.json
-├── LICENSE.md
-├── lua
-│   ├── health.lua
-│   ├── plugins
-│   │   ├── autopairs.lua
-│   │   ├── completions.lua
-│   │   ├── dashboard.lua
-│   │   ├── debug.lua
-│   │   ├── formatting.lua
-│   │   ├── gitsigns.lua
-│   │   ├── indent_line.lua
-│   │   ├── linting.lua
-│   │   ├── lsp-config.lua
-│   │   ├── lualine.lua
-│   │   ├── vivify.lua
-│   │   ├── neotree.lua
-│   │   ├── nightfox.lua
-│   │   ├── telescope.lua
-│   │   └── treesitter.lua
-│   └── vim-options.lua
-└── README.md
+Everything else in the box:
+
+- **Language servers** for Ansible, Bash, C and C++, CSS, Docker, Go, HTML,
+  Java, JSON, Lua, Markdown, PHP, Python, Ruby, Rust, Terraform,
+  JavaScript and TypeScript, YAML and Zig, with hover, go-to-definition and
+  code actions.
+- **Format on save** with conform.nvim (prettier, black and isort, stylua,
+  shfmt, gofumpt, clang-format, djlint and more), falling back to the language
+  server.
+- **Linting** with nvim-lint as you edit and save: shellcheck, golangci-lint,
+  pylint, eslint_d, hadolint, luacheck, markdownlint, yamllint and others.
+- **Fuzzy finding** with Telescope: files, live grep, buffers and help.
+- **Completion and snippets** with nvim-cmp, LuaSnip and friendly-snippets.
+- **Debugging** with nvim-dap and its UI, set up for Go (delve) and Python
+  (debugpy).
+- **Git** in the gutter with gitsigns: stage, reset, preview, blame and diff
+  hunks.
+- **Treesitter** highlighting and text objects for functions, classes and
+  parameters.
+- **Markdown preview** in the browser with Vivify.
+- **A health check**, `:checkhealth nvim-personal`, that reports on runtimes,
+  tools, Mason packages and parsers.
+
+---
+
+## Get started
+
+You need Debian 12 or 13, or Ubuntu 22.04, 24.04 or 26.10, on x86_64, and a
+user with `sudo` (or root). arm64 is supported by the script but not yet
+tested.
+
+1. **Get the code.**
+
+   ```bash
+   git clone https://github.com/AM-Turing/nvim-personal.git ~/src/nvim-personal
+   cd ~/src/nvim-personal
+   ```
+
+2. **Run the bootstrap.**
+
+   ```bash
+   ./bootstrap.sh
+   ```
+
+   It installs the system packages, Neovim and the runtimes, copies this
+   checkout (including uncommitted changes) to `~/.config/nvim`, and waits
+   until plugins, Mason packages and parsers are installed and the smoke test
+   has passed. The first run takes about ten minutes. Add `--yes` to accept
+   every default without prompts. It is safe to run again.
+
+3. **Check the font.** On a GNOME desktop (GNOME Terminal, or Ptyxis on
+   Ubuntu 25.10 and later) the bootstrap sets the terminal font to
+   **JetBrainsMono Nerd Font Mono 11** for you. Over SSH, or with another
+   terminal, select it yourself so icons render; see *Terminal font* under
+   [Learn more](#learn-more).
+
+4. **Open a new shell and start Neovim.**
+
+   ```bash
+   nvim
+   ```
+
+   Run `:checkhealth nvim-personal` once to confirm everything is in place.
+
+To update later, run `./update.sh` from the same folder. It pulls the latest
+config, updates plugins, Mason packages and parsers, and runs the smoke test
+again. If a plugin update breaks something, `./update.sh --restore-lock` puts
+plugins back to the versions in the committed `lazy-lock.json`.
+
+If `~/.config/nvim` already exists and differs from the checkout, the script
+asks whether to back it up and replace it (the default with `--yes`), update it
+in place, or leave it alone. Your personal overrides in `lua/custom/` are kept
+either way. Cloning straight into `~/.config/nvim` and running `./bootstrap.sh`
+there also works.
+
+To change the terminal font, login shell, leader key, colorscheme or hotkeys,
+add `--customize` to either script: after everything is installed it shows
+each setting with its current value and the default, and applies what you pick.
+See *Personal settings and --customize* under [Learn more](#learn-more).
+
+---
+
+## Learn more
+
+<details>
+<summary><b>What gets installed, and where</b></summary>
+
+| What | Where | How |
+|---|---|---|
+| Runtimes and build tools (git, curl, ripgrep, fd, Python venv, Ruby, luarocks, a JDK, clipboard helpers) | system | apt. The package lists are at the top of `bootstrap.sh`. |
+| Java 25, Python 3.11+, Ruby 3.1+, only where the release packages an older one (Java on Debian 12; Python and Ruby on Ubuntu 22.04) | `~/tools/{java,python,ruby}/<version>`, linked into `~/.local/bin` | Eclipse Temurin JDK; Python and Ruby built from the python.org and ruby-lang.org source releases. Pinned, sha256 checked, validated, rolled back on failure. |
+| Neovim | `~/tools/neovim`, linked to `~/.local/bin/nvim` | pinned release tarball, sha256 checked |
+| Node.js, Go, tree-sitter CLI | under `~/tools`, linked into `~/.local/bin` | pinned, sha256 checked |
+| Vivify (`viv`, `vivify-server`) | `~/tools/vivify`, linked into `~/.local/bin` | pinned, sha256 checked |
+| JetBrainsMono Nerd Font | `~/.local/share/fonts/JetBrainsMonoNerdFont` | pinned, sha256 checked |
+| Python provider (pynvim, debugpy) | `~/.local/share/nvim/python/venv` | pip |
+| LSP servers, formatters, linters, debug adapters | Mason | package list in `lua/nvim-personal/tools.lua` |
+| Treesitter parsers | nvim-treesitter | list in `lua/nvim-personal/parsers.lua` |
+
+Pinned versions and checksums are the `readonly *_VERSION` and `*_SHA256_*`
+lines at the top of `bootstrap.sh`.
+
+apt installs runtimes only. Every language server, formatter, linter and debug
+adapter comes from Mason. The script runs no global `npm`, `gem`, `cargo` or
+`go install` commands.
+
+`~/.bashrc` and `~/.zshrc` (the latter only if it exists or zsh is your login
+shell) get a managed block that puts `~/.local/bin` on `PATH`. Anything between
+the `# >>> nvim-personal bootstrap >>>` markers is rewritten on each run.
+
+</details>
+
+<details>
+<summary><b>Newer Java, Python and Ruby on older releases</b></summary>
+
+jdtls needs Java 25, current djlint needs Python 3.11 and current solargraph
+needs Ruby 3.1. Where the system's own runtime is older, the script installs
+the pinned upstream release as one transaction:
+
+1. it records which apt packages are installed;
+2. it downloads the release (sha256 checked) and unpacks or builds it into
+   `~/tools/<runtime>/<version>`, next to any previous version;
+3. it validates the result in place: the version must be right and it must do
+   real work (compile and run a Java class; create a venv with pip and import
+   `ssl`, `sqlite3`, `lzma` and friends; load Ruby's `openssl`, `psych` and
+   `zlib`);
+4. only then does it point the links in `~/.local/bin` at it and check that
+   `PATH` resolves to them.
+
+If any step fails, the links are put back, the new version's directory is
+removed and the apt packages that step added (build dependencies) are purged.
+Whatever was in use before (an older managed version, or the system runtime)
+stays in use, and the run ends with a non-zero exit status naming the failure.
+Build output is in `runtime-<name>.log` in the log directory.
+
+Python is installed with `make altinstall`, so it adds `python3.13` and never
+replaces the system's `python3`; Mason picks it up for tools that need a newer
+Python. Ruby's links do shadow the system `ruby` and `gem`, because that is
+what Mason uses to install solargraph. If the Python or Ruby install fails,
+the Mason step falls back to the last djlint or solargraph release that
+supports the system's version. If Temurin fails, the newest JDK apt has is
+installed so that at least `java` exists.
+
+Once installed this way a runtime stays managed: when `bootstrap.sh` pins a
+new version, a rerun or `./update.sh` upgrades it with the same validation,
+and keeps the old version if the new one fails.
+
+</details>
+
+<details>
+<summary><b>Updating in detail</b></summary>
+
+`./update.sh` is `./bootstrap.sh --update`. It:
+
+- runs `git pull` in `~/.config/nvim` (skipped if that is not a git checkout).
+  An uncommitted `lazy-lock.json` left by an earlier update would block the
+  pull, so it is first saved to the log directory as `lazy-lock.local.json`
+  and reset to the committed version;
+- continues with `~/.config/nvim/bootstrap.sh`, the script of the config being
+  updated, if it differs from the one you ran (for example after the pull
+  changed it, or when you run `update.sh` from an older `~/src` checkout), so
+  that its pins are the ones applied;
+- refreshes the pinned Neovim, Node.js, Go, tree-sitter and Vivify, and the
+  Java, Python and Ruby installs described above;
+- runs a Lazy sync, which rewrites `lazy-lock.json`;
+- updates Mason packages and treesitter parsers, then runs the smoke test.
+
+After an update, review and commit the lockfile:
+
+```bash
+git -C ~/.config/nvim diff lazy-lock.json
+git -C ~/.config/nvim commit lazy-lock.json -m "Update plugin lockfile"
 ```
 
-The active plugin import should be:
+`./update.sh --restore-lock` restores plugins to the versions in the committed
+`lazy-lock.json` instead of updating them (an uncommitted lockfile is saved to
+the log directory first).
+
+</details>
+
+<details>
+<summary><b>Personal settings and --customize</b></summary>
+
+These five settings are yours to change. A new machine gets the defaults:
+
+| Setting | Default | Where it lives |
+|---|---|---|
+| Terminal font | JetBrainsMono Nerd Font Mono 11 | GNOME Terminal's default profile; Ptyxis (one font for all profiles) |
+| Login shell | bash (never changed unless you ask) | `chsh` |
+| Leader key | Space | `~/.config/nvim/lua/custom/options.lua` |
+| Colorscheme | nightfox | `~/.config/nvim/lua/custom/colorscheme.lua` |
+| Hotkeys | the [Hotkeys](#hotkeys) below | `~/.config/nvim/lua/custom/keymaps.lua` |
+
+On a machine that already has its own choices, nothing is thrown away:
+
+- **`./bootstrap.sh` or `./update.sh`** asks about each setting that differs
+  from the default: keep yours, or go back to the default.
+- **With `--yes`** your choices are kept, and the summary at the end lists
+  them.
+- **With `--customize`** the script walks through all five once everything is
+  installed: it shows the current value and the default, applies what you pick
+  (sets the font, runs `chsh`, writes the files in `lua/custom/`), and tells
+  you how to change it later. It needs a terminal to answer in.
+
+The terminal font is set on the first run on a machine, even if the terminal
+had another font; that font is recorded in
+`~/.local/state/nvim-personal/settings`, and `--customize` offers to bring it
+back. After that, a font you choose yourself counts as your choice.
+
+`lua/custom/` is gitignored, so `git pull` never touches it, and the scripts
+carry it over when they replace `~/.config/nvim`. When you go back to a
+default, the file is first copied to
+`~/.local/state/nvim-personal/backups/custom-<timestamp>/`.
+
+You can also edit the files in `lua/custom/` yourself. `keymaps.lua` returns a
+list of mappings; `false` removes a default mapping:
 
 ```lua
-require('lazy').setup {
-  { import = 'plugins' },
+return {
+  { 'n', '<leader>w', '<cmd>write<CR>', { desc = 'Save file' } },
+  { 'n', '<C-d>', false }, -- <C-d> scrolls again instead of going to the definition
 }
 ```
 
----
+Your hotkeys are applied after the defaults and again whenever a plugin loads,
+so they win. `:checkhealth nvim-personal` shows which overrides are in use and
+reports a broken `keymaps.lua`.
 
-## 2. File Ownership Model
+</details>
 
-Use this model to decide where future changes belong.
+<details>
+<summary><b>All options</b></summary>
 
-```text
-init.lua
-  Bootstrap lazy.nvim
-  Set leader key
-  Set Python provider
-  Import plugin specs
-  Load vim-options.lua
-
-lua/vim-options.lua
-  General editor options
-  General keymaps
-  Custom user commands such as :ConfigHealth
-
-lua/health.lua
-  Custom environment health checks
-  Not a Lazy plugin
-  Do not place in lua/plugins/
-
-lua/plugins/completions.lua
-  nvim-cmp
-  LuaSnip
-  Completion sources
-  Snippet integration
-
-lua/plugins/formatting.lua
-  conform.nvim
-  Formatters by filetype
-  Format-on-save
-  Manual format keymap
-
-lua/plugins/linting.lua
-  nvim-lint
-  Linters by filetype
-  Automatic linting
-  Manual lint keymap
-
-lua/plugins/lsp-config.lua
-  Mason
-  Mason Tool Installer
-  Mason LSPConfig
-  nvim-lspconfig server setup
-
-lua/plugins/treesitter.lua
-  Treesitter parsers
-  Syntax highlighting
-  Indentation
-  Textobjects
-
-lua/plugins/telescope.lua
-  Telescope setup
-  Telescope extensions
-  Telescope keymaps
-
-lua/plugins/neotree.lua
-  Neo-tree behavior
-  File tree mappings
-
-lua/plugins/debug.lua
-  nvim-dap
-  nvim-dap-ui
-  Go debugging
-  Python debugging
-
-lua/plugins/gitsigns.lua
-  Git gutter signs
-  Git hunk actions
-  Git blame/diff toggles
-
-lua/plugins/autopairs.lua
-  Automatic bracket/quote pairing
-  nvim-cmp autopairs integration
-
-lua/plugins/indent_line.lua
-  Indentation guides
-
-lua/plugins/nightfox.lua
-  Colorscheme
-
-lua/plugins/lualine.lua
-  Statusline
-
-lua/plugins/vivify.lua
-  Markdown preview behavior
-
-lua/plugins/dashboard.lua
-  Alpha dashboard
-```
-
----
-
-## 3. Current `init.lua` Requirements
-
-The `init.lua` should set the leader key before plugins load.
-
-Expected structure:
-
-```lua
--- Leader keys must be set before lazy.nvim loads plugin keymaps.
-vim.g.mapleader = ' '
-vim.g.maplocalleader = ' '
-
--- Dedicated Debian-safe Python provider venv.
-vim.g.python3_host_prog = vim.fn.expand '~/.local/share/nvim/python/venv/bin/python'
-
-local lazypath = vim.fn.stdpath 'data' .. '/lazy/lazy.nvim'
-
-if not (vim.uv or vim.loop).fs_stat(lazypath) then
-  local lazyrepo = 'https://github.com/folke/lazy.nvim.git'
-
-  local out = vim.fn.system {
-    'git',
-    'clone',
-    '--filter=blob:none',
-    '--branch=stable',
-    lazyrepo,
-    lazypath,
-  }
-
-  if vim.v.shell_error ~= 0 then
-    vim.api.nvim_echo({
-      { 'Failed to clone lazy.nvim:\n', 'ErrorMsg' },
-      { out, 'WarningMsg' },
-      { '\nPress any key to exit...' },
-    }, true, {})
-
-    vim.fn.getchar()
-    os.exit(1)
-  end
-end
-
-vim.opt.rtp:prepend(lazypath)
-
-require('lazy').setup {
-  { import = 'plugins' },
-}
-
-require 'vim-options'
-```
-
----
-
-## 4. Fresh Debian VM Setup
-
-Note: `bootstrap.sh` will do this for you, but this is informational in case it messes up. 
-
-Run this first on a fresh Debian/Ubuntu VM.
-
-```bash
-sudo apt update
-
-sudo apt install -y \
-  git \
-  curl \
-  wget \
-  unzip \
-  tar \
-  gzip \
-  xz-utils \
-  ca-certificates \
-  gnupg \
-  software-properties-common \
-  build-essential \
-  gcc \
-  g++ \
-  make \
-  cmake \
-  pkg-config \
-  ripgrep \
-  fd-find \
-  jq \
-  tree \
-  xclip \
-  wl-clipboard \
-  python3 \
-  python3-pip \
-  python3-venv \
-  python3-dev \
-  nodejs \
-  npm \
-  lua5.1 \
-  liblua5.1-0-dev \
-  libreadline-dev \
-  luarocks \
-  ruby-full \
-  openjdk-17-jdk \
-  clangd \
-  shellcheck \
-  codespell
-```
-
-### Fix `fd` on Debian/Ubuntu
-
-Note: `bootstrap.sh` will do this for you, but this is informational in case it messes up. 
-
-Debian usually installs `fd` as `fdfind`. 
-
-```bash
-mkdir -p ~/.local/bin
-ln -sf "$(which fdfind)" ~/.local/bin/fd
-```
-
-Verify:
-
-```bash
-which fd
-fd --version
-```
-
----
-
-## 5. Bashrc / PATH Setup
-
-Note: `bootstrap.sh` will do this for you, but this is informational in case it messes up. 
-
-Use clean directory-based PATH entries.
-
-Recommended `~/.bashrc` additions:
-
-```bash
-# User-local executables
-export PATH="$HOME/.local/bin:$PATH"
-
-# Rust / Cargo environment
-if [ -f "$HOME/.cargo/env" ]; then
-    . "$HOME/.cargo/env"
-fi
-
-# Optional local environment file
-if [ -f "$HOME/.local/bin/env" ]; then
-    . "$HOME/.local/bin/env"
-fi
-
-# Go toolchain
-export PATH="/usr/local/go/bin:$HOME/go/bin:$PATH"
-```
-
-Do **not** add executable files directly to `PATH`.
-
-Verify after editing:
-
-```bash
-source ~/.bashrc
-
-echo "$PATH" | tr ':' '\n'
-
-which npm
-which node
-which go
-which gopls
-which cargo
-which stylua
-which fd
-```
-
-Expected examples:
+Output of `./bootstrap.sh --help`:
 
 ```text
-npm      -> /usr/bin/npm
-node     -> /usr/bin/node
-go       -> /usr/local/go/bin/go
-gopls    -> $HOME/go/bin/gopls
-cargo    -> $HOME/.cargo/bin/cargo
-stylua   -> $HOME/.cargo/bin/stylua or Mason-managed path
-fd       -> $HOME/.local/bin/fd
+bootstrap.sh - install or update AM-Turing/nvim-personal
+
+Usage:
+  ./bootstrap.sh [options]
+  ./bootstrap.sh --update [options]     (same as ./update.sh)
+
+General:
+  -y, --yes                Non-interactive: accept defaults, never prompt.
+                           Personal settings that differ from the defaults
+                           (terminal font, login shell, leader key,
+                           colorscheme, hotkeys) are kept and listed.
+  --customize              After everything is installed, walk through those
+                           personal settings (current value and default) and
+                           apply what you choose. Needs a terminal.
+  --update                Update mode: git pull ~/.config/nvim, refresh the
+                           pinned tools, update plugins (rewrites lazy-lock.json),
+                           Mason packages and treesitter parsers.
+  --restore-lock           With --update: restore plugins to the committed
+                           lazy-lock.json instead of updating them (a local,
+                           uncommitted lockfile is saved to the log directory).
+  --repo-mode ssh|https    Clone method when not run from a checkout.
+  --existing-mode backup-replace|upgrade-in-place|skip
+                           What to do when ~/.config/nvim already exists and
+                           differs from this checkout (default with --yes:
+                           backup-replace).
+
+Skip steps:
+  --skip-apt               apt packages
+  --skip-neovim-install    Neovim release tarball
+  --skip-runtimes          Node.js, Go and tree-sitter CLI downloads, and the
+                           Java/Python/Ruby installs for releases whose own
+                           are too old
+  --skip-vivify-install    Vivify binaries
+  --skip-nerd-font-install JetBrainsMono Nerd Font
+  --skip-python            Neovim Python provider venv
+  --skip-repo              git pull of ~/.config/nvim (--update only)
+  --skip-lazy              plugin restore/update
+  --skip-mason             Mason package install/update
+  --skip-treesitter        treesitter parser install/update
+  --skip-validation        smoke test and health report
+  -h, --help               Show this help.
+
+Accepted for compatibility and ignored (these tools now come from Mason):
+  --skip-node-globals --skip-rust --skip-go --skip-gem
+  --skip-node --skip-markdown-preview
+
+Examples:
+  ./bootstrap.sh
+  ./bootstrap.sh --yes --repo-mode https
+  ./bootstrap.sh --update --restore-lock
+  ./update.sh --customize
 ```
 
----
+With `--existing-mode`, `backup-replace` moves the old config to
+`~/.config/nvim.backup.<timestamp>` and installs a fresh copy,
+`upgrade-in-place` backs it up and then rsyncs the checkout over it
+(`--delete`, excluding `.git`), and `skip` leaves `~/.config/nvim` alone.
+`lua/custom/` (your overrides) is kept by all three.
 
----
+</details>
 
-## Modern Neovim Requirement
+<details>
+<summary><b>Terminal font</b></summary>
 
-Note: `bootstrap.sh` will do this for you, but this is informational in case it messes up. 
+Neo-tree, lualine, the start screen and nvim-web-devicons use Nerd Font glyphs.
+The bootstrap installs JetBrainsMono Nerd Font and, when it runs in a GNOME
+desktop session, sets **JetBrainsMono Nerd Font Mono 11** in GNOME Terminal's
+default profile and in Ptyxis (whichever are installed). It also works from an
+SSH login into a machine where you are logged in on the desktop. See
+*Personal settings and --customize* for how a font you pick yourself is kept.
 
-This configuration uses `lazy.nvim`, which requires a newer Neovim than the version shipped by some Debian releases.
-
-A common failure looks like this:
-
-```text
-Error detected while processing /home/dev1/.config/nvim/init.lua:
-lazy.nvim requires Neovim >= 0.8.0
-```
-
-If `nvim --version` shows something old, such as:
-
-```text
-NVIM v0.7.2
-```
-
-then the config is not the problem. The Neovim binary is too old.
-
-The bootstrap script installs a modern official Neovim release into:
-
-```text
-~/tools/neovim/nvim-linux-x86_64/
-```
-
-and symlinks it to:
-
-```text
-~/.local/bin/nvim
-```
-
-After running the bootstrap script, reload your shell and confirm the right binary is first in PATH:
-
-```bash
-source ~/.bashrc
-hash -r
-
-which nvim
-nvim --version
-```
-
-Expected path:
-
-```text
-/home/dev1/.local/bin/nvim
-```
-
-If `which nvim` still shows:
-
-```text
-/usr/bin/nvim
-```
-
-then your shell is still using the old Debian package. Confirm `~/.local/bin` appears before `/usr/bin`:
-
-```bash
-echo "$PATH" | tr ':' '\n'
-```
-
-Manual recovery:
-
-```bash
-mkdir -p ~/tools/neovim
-cd ~/tools/neovim
-
-curl -fLO https://github.com/neovim/neovim/releases/latest/download/nvim-linux-x86_64.tar.gz
-
-rm -rf nvim-linux-x86_64
-tar xzf nvim-linux-x86_64.tar.gz
-
-mkdir -p ~/.local/bin
-ln -sf "$HOME/tools/neovim/nvim-linux-x86_64/bin/nvim" "$HOME/.local/bin/nvim"
-
-source ~/.bashrc
-hash -r
-
-which nvim
-nvim --version
-```
-
-Then rerun plugin setup:
-
-```bash
-nvim --headless "+Lazy sync" +qa
-```
-
----
-
----
-
-## Nerd Font / Terminal Font Setup
-
-This configuration uses glyphs and icons from plugins such as:
-
-```text
-nvim-web-devicons
-neo-tree.nvim
-alpha-nvim
-lualine.nvim
-```
-
-For those symbols to render correctly, the terminal must use a Nerd Font.
-
-The bootstrap script installs JetBrainsMono Nerd Font into:
-
-```text
-~/.local/share/fonts/JetBrainsMonoNerdFont/
-```
-
-It downloads the font archive from:
-
-```text
-https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.zip
-```
-
-and refreshes the user font cache with:
-
-```bash
-fc-cache -fv ~/.local/share/fonts
-```
-
-Verify the font is installed:
+Check that the font is installed:
 
 ```bash
 fc-list | grep -i "JetBrains.*Nerd"
 ```
 
-### GNOME Terminal Manual Step
-
-Installing the font files is not enough. GNOME Terminal must be told to use the Nerd Font.
-
-Open:
-
-```text
-GNOME Terminal → Preferences → your active profile → Text
-```
-
-Then:
-
-```text
-Enable Custom font
-Select JetBrainsMono Nerd Font or JetBrainsMono Nerd Font Mono
-Close and reopen the terminal
-```
-
-If icons look like boxes, random symbols, or broken characters, the terminal profile is probably not using the Nerd Font yet.
-
-### Bootstrap skip flag
-
-To skip Nerd Font installation:
-
-```bash
-./bootstrap.sh --skip-nerd-font-install
-```
-
-## Vivify Markdown Preview Setup
-
-This config uses Vivify for Markdown/browser preview.
-
-Vivify consists of two binaries:
-
-```text
-viv
-vivify-server
-```
-
-For this setup, both should be installed into:
-
-```text
-~/.local/bin/
-```
-
-The bootstrap script installs Vivify automatically from:
-
-```text
-https://github.com/jannis-baum/Vivify/releases/download/v0.14.0/vivify-linux.tar.gz
-```
-
-Manual install:
-
-```bash
-mkdir -p ~/tools/vivify ~/.local/bin
-cd ~/tools/vivify
-
-curl -fLO https://github.com/jannis-baum/Vivify/releases/download/v0.14.0/vivify-linux.tar.gz
-
-rm -rf extracted
-mkdir -p extracted
-
-tar xzf vivify-linux.tar.gz -C extracted
-
-find extracted -type f -name viv -exec install -m 0755 {} ~/.local/bin/viv \;
-find extracted -type f -name vivify-server -exec install -m 0755 {} ~/.local/bin/vivify-server \;
-```
-
-Verify:
-
-```bash
-which viv
-which vivify-server
-viv --help
-vivify-server --help
-```
-
-Neovim plugin:
-
-```text
-lua/plugins/vivify.lua
-```
-
-Keymap:
-
-```text
-<leader>mp = Open current Markdown buffer in Vivify
-```
-
-Command:
-
-```vim
-:Vivify
-```
-
-Test:
-
-```bash
-nvim README.md
-```
-
-Inside Neovim:
-
-```vim
-:set filetype?
-:Vivify
-:messages
-```
-
-Expected filetype:
-
-```text
-filetype=markdown
-```
-
-## 6. Python Provider Setup for Debian
-
-Debian 12+ uses an externally managed system Python environment. Do not use:
-
-```bash
-python3 -m pip install --user pynvim
-```
-
-Instead, create a dedicated Neovim Python provider venv:
-
-```bash
-sudo apt install -y python3-venv python3-pip
-
-mkdir -p ~/.local/share/nvim/python
-python3 -m venv ~/.local/share/nvim/python/venv
-
-~/.local/share/nvim/python/venv/bin/python -m pip install --upgrade pip
-~/.local/share/nvim/python/venv/bin/python -m pip install --upgrade \
-  pynvim \
-  debugpy \
-  ruff \
-  black \
-  isort \
-  mypy
-```
-
-Your `init.lua` should point Neovim to this interpreter:
-
-```lua
-vim.g.python3_host_prog = vim.fn.expand '~/.local/share/nvim/python/venv/bin/python'
-```
-
-Verify:
-
-```bash
-~/.local/share/nvim/python/venv/bin/python -m pip list
-```
-
-Inside Neovim:
-
-```vim
-:checkhealth provider
-```
-
----
-
-## 7. Optional Language Runtime Setup
-
-### Rust and Stylua
-
-```bash
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-source "$HOME/.cargo/env"
-cargo install stylua
-```
-
-### Go
-
-Download the current Linux AMD64 tarball from the official Go downloads page.
-
-Then:
-
-```bash
-cd ~/Downloads
-
-sudo rm -rf /usr/local/go
-sudo tar -C /usr/local -xzf go*.linux-amd64.tar.gz
-
-echo 'export PATH="/usr/local/go/bin:$HOME/go/bin:$PATH"' >> ~/.bashrc
-source ~/.bashrc
-
-go version
-go install golang.org/x/tools/gopls@latest
-```
-
-### Node / NPM Tools
-
-```bash
-sudo npm install -g \
-  dockerfile-language-server-nodejs \
-  pyright \
-  typescript \
-  typescript-language-server \
-  bash-language-server \
-  vscode-langservers-extracted \
-  yaml-language-server \
-  markdownlint-cli \
-  prettier \
-  yarn
-```
-
-### Ruby
-
-```bash
-sudo gem install bundler ruby-lsp
-```
-
----
-
-## 8. Install This Config on a Fresh VM
-
-Back up any existing Neovim config:
-
-```bash
-mv ~/.config/nvim ~/.config/nvim.bak.$(date +%Y%m%d-%H%M%S) 2>/dev/null || true
-```
-
-Clone your fork:
-
-```bash
-git clone <YOUR_FORK_URL> ~/.config/nvim
-```
-
-Or copy this directory into place:
-
-```bash
-mkdir -p ~/.config
-cp -a /path/to/this/config ~/.config/nvim
-```
-
-Start Neovim:
-
-```bash
-nvim
-```
-
-Then run:
-
-```vim
-:Lazy restore
-:Lazy sync
-:Mason
-:ConfigHealth
-:checkhealth
-```
-
-Restart Neovim:
-
-```vim
-:qa
-```
-
-```bash
-nvim
-```
-
----
-
----
-
-## Bootstrap Script Usage
-
-This repository includes a top-level bootstrap script:
-
-```text
-bootstrap.sh
-```
-
-The script is intended to automate setup on a fresh Debian/Ubuntu-based VM or update an existing Neovim environment to this refactored configuration.
-
-Repository sources used by the bootstrap script:
-
-```text
-SSH:   git@github.com:AM-Turing/nvim-personal.git
-HTTPS: https://github.com/AM-Turing/nvim-personal.git
-```
-
----
-
-### What the Bootstrap Script Does
-
-The script performs the following tasks:
-
-```text
-Checks for an existing ~/.config/nvim
-Prompts the user to replace, upgrade in place, or skip if an existing config is found
-Clones this repo from GitHub using SSH or HTTPS
-Installs Debian/Ubuntu apt dependencies
-Installs a modern official Neovim release into ~/tools/neovim
-Symlinks the modern nvim binary into ~/.local/bin/nvim
-Downloads Vivify v0.14.0 and installs viv/vivify-server into ~/.local/bin
-Installs JetBrainsMono Nerd Font into ~/.local/share/fonts
-Creates/updates shell PATH helpers in ~/.bashrc
-Creates the Debian-safe Neovim Python provider venv
-Installs Python tooling into the Neovim provider venv
-Installs common Node/NPM tooling
-Installs Rust/stylua when enabled
-Installs Go gopls when Go is present
-Installs Ruby tooling when enabled
-Runs Lazy sync
-Runs Treesitter update
-Runs ConfigHealth/checkhealth validation
-```
-
----
-
-### First-Time Use on a Fresh VM
-
-On a fresh VM, download or clone the repository first.
-
-Using HTTPS:
-
-```bash
-git clone https://github.com/AM-Turing/nvim-personal.git
-cd nvim-personal
-```
-
-Using SSH:
-
-```bash
-git clone git@github.com:AM-Turing/nvim-personal.git
-cd nvim-personal
-```
-
-Then run:
-
-```bash
-chmod +x bootstrap.sh
-./bootstrap.sh
-```
-
-If no existing Neovim config exists at:
-
-```text
-~/.config/nvim
-```
-
-the script will clone the GitHub project and install it as the active Neovim configuration.
-
----
-
-### Existing Neovim Setup Behavior
-
-If the script detects an existing config at:
-
-```text
-~/.config/nvim
-```
-
-it prompts for one of three choices:
-
-```text
-1) backup-replace
-   Back up the existing config, then replace it with a fresh clone.
-
-2) upgrade-in-place
-   Back up the existing config, then copy the new repo over the existing config.
-   This can preserve extra local files, but old unused files may remain.
-
-3) skip
-   Leave the existing Neovim config unchanged.
-```
-
-Recommended choice for most migrations:
-
-```text
-backup-replace
-```
-
-Recommended choice if you have local files you know you want to preserve:
-
-```text
-upgrade-in-place
-```
-
-The script creates timestamped backups before replacing or upgrading.
-
-Example backup path:
-
-```text
-~/.config/nvim.backup.20260525-213000
-```
-
----
-
-### Clone Mode: SSH vs HTTPS
-
-By default, the script tries to detect whether GitHub SSH authentication is available.
-
-If SSH appears available, it offers to use:
-
-```text
-git@github.com:AM-Turing/nvim-personal.git
-```
-
-Otherwise, it uses HTTPS:
-
-```text
-https://github.com/AM-Turing/nvim-personal.git
-```
-
-Force HTTPS:
-
-```bash
-./bootstrap.sh --repo-mode https
-```
-
-Force SSH:
-
-```bash
-./bootstrap.sh --repo-mode ssh
-```
-
----
-
-### Non-Interactive Examples
-
-Use defaults where possible:
-
-```bash
-./bootstrap.sh --yes
-```
-
-Fresh install or automated setup using HTTPS:
-
-```bash
-./bootstrap.sh --yes --repo-mode https
-```
-
-Existing config: back up and replace with a fresh clone:
-
-```bash
-./bootstrap.sh --repo-mode https --existing-mode backup-replace
-```
-
-Existing config: back up and upgrade in place:
-
-```bash
-./bootstrap.sh --repo-mode https --existing-mode upgrade-in-place
-```
-
-Skip validation commands:
-
-```bash
-./bootstrap.sh --skip-validation
-```
-
----
-
-### Optional Skip Flags
-
-Use these when you want a smaller or faster setup.
-
-```bash
-./bootstrap.sh --skip-apt
-./bootstrap.sh --skip-neovim-install
-./bootstrap.sh --skip-vivify-install
-./bootstrap.sh --skip-node-globals
-./bootstrap.sh --skip-rust
-./bootstrap.sh --skip-go
-./bootstrap.sh --skip-gem
-./bootstrap.sh --skip-validation
-```
-
-Flag meanings:
-
-| Flag | Meaning |
+Elsewhere, set it by hand. In GNOME Terminal: **Preferences → your profile →
+Text → Custom font**; in Ptyxis, the font setting in its Preferences. Over SSH,
+select the font in the terminal on the machine you connect from; that is where
+the rendering happens. To skip the font install, pass
+`--skip-nerd-font-install`.
+
+</details>
+
+<details>
+<summary><b>Troubleshooting</b></summary>
+
+In Neovim:
+
+- `:checkhealth nvim-personal` (alias `:ConfigHealth`) reports on the config,
+  runtimes, tools and parsers.
+- `:Lazy` shows plugin state, `:Mason` shows tool state, and
+  `:checkhealth vim.lsp` shows LSP status.
+- `:TSLog` shows treesitter install errors.
+
+Logs from each run are in
+`~/.local/state/nvim-personal/logs/<mode>-<timestamp>/` (under
+`$XDG_STATE_HOME` if that is set): `plugins.log`, `tools.log`, `parsers.log`,
+`smoke.log`, `runtime-<name>.log` and the health reports.
+
+Common problems:
+
+- **Icons look like boxes:** the terminal is not using the Nerd Font. See
+  *Terminal font* above.
+- **Java, Python or Ruby install failed:** the run says so and was rolled
+  back; the reason is in `runtime-<name>.log`. Fix the cause (often a network
+  problem) and rerun `./bootstrap.sh`.
+- **Vivify does not open:** check that `viv` and `vivify-server` are in
+  `~/.local/bin`. If you used `--skip-vivify-install`, rerun `./bootstrap.sh`
+  without it.
+
+</details>
+
+<details>
+<summary><b>Adding a language</b></summary>
+
+1. Add the Mason package names to `lua/nvim-personal/tools.lua` (registry
+   names, as listed by `:Mason`).
+2. Add the server to `servers` in `lua/plugins/lsp-config.lua`, the formatter
+   to `lua/plugins/formatting.lua` and the linter to `lua/plugins/linting.lua`.
+3. For highlighting, add the parser to `lua/nvim-personal/parsers.lua`.
+4. Run `./bootstrap.sh` (or restart Neovim) to install them, then check
+   `:checkhealth nvim-personal`.
+
+</details>
+
+<details>
+<summary><b>Plugins and repository layout</b></summary>
+
+| File | Plugin and purpose |
 |---|---|
-| `--skip-apt` | Do not install apt packages |
-| `--skip-neovim-install` | Do not install the official modern Neovim release tarball |
-| `--skip-vivify-install` | Do not install Vivify Markdown preview binaries |
-| `--skip-node-globals` | Do not install global npm tools |
-| `--skip-rust` | Do not install Rust/stylua through cargo |
-| `--skip-go` | Do not install Go tools such as `gopls` |
-| `--skip-gem` | Do not install Ruby gems |
-| `--skip-validation` | Do not run headless Neovim validation commands |
+| `autopairs.lua` | nvim-autopairs: automatic bracket and quote pairs |
+| `completions.lua` | nvim-cmp with LuaSnip, friendly-snippets, and LSP, buffer and path sources |
+| `dashboard.lua` | alpha-nvim start screen |
+| `debug.lua` | nvim-dap, nvim-dap-ui, nvim-dap-go; debugpy for Python through Mason |
+| `formatting.lua` | conform.nvim |
+| `gitsigns.lua` | Git signs, hunk actions, blame and diffs |
+| `indent_line.lua` | indent guides (indent-blankline) |
+| `linting.lua` | nvim-lint |
+| `lsp-config.lua` | nvim-lspconfig, mason.nvim, mason-tool-installer |
+| `lualine.lua` | statusline |
+| `neotree.lua` | Neo-tree file explorer |
+| `nightfox.lua` | colorscheme |
+| `telescope.lua` | fuzzy finder, with the ui-select extension |
+| `treesitter.lua` | nvim-treesitter (main branch) and textobjects |
+| `vivify.lua` | Vivify Markdown preview (`:Vivify`, `<leader>mp`) |
+
+```text
+.github/workflows/ci.yml        CI: shellcheck, stylua, container tests
+bootstrap.sh                    install and update (update.sh runs it with --update)
+update.sh                       wrapper for ./bootstrap.sh --update
+init.lua                        entry point
+lazy-lock.json                  plugin versions
+lua/vim-options.lua             options, global keymaps, :ConfigHealth
+lua/plugins/*.lua               one file per plugin group
+lua/nvim-personal/tools.lua     Mason package list
+lua/nvim-personal/parsers.lua   treesitter parser list
+lua/nvim-personal/health.lua    :checkhealth nvim-personal
+lua/nvim-personal/bootstrap.lua headless steps: plugins, tools, parsers, smoke test
+lua/nvim-personal/custom.lua    loads your overrides from lua/custom/ (gitignored)
+tests/container-test.sh         bootstrap, rerun and update in a fresh container
+tests/runtime-rollback-test.sh  Java/Python/Ruby install and rollback checks
+tests/settings-test.sh          font, login shell and lua/custom/ keep/reset/--customize
+docs/readme/                    screenshots for this file
+```
+
+</details>
+
+<details>
+<summary><b>Development and testing</b></summary>
+
+```bash
+shellcheck bootstrap.sh update.sh tests/*.sh
+stylua --check .
+```
+
+`tests/container-test.sh IMAGE [root|user] [repo|config]` needs Docker. It runs
+`./bootstrap.sh --yes` twice in a fresh container, then pushes an upstream
+commit to a local remote and runs `./update.sh --yes` (which must pull it and
+continue with the pulled script) and `./update.sh --yes --restore-lock` (which
+must leave plugins and the lockfile at the committed versions). `repo` copies a
+checkout to `~/src/nvim-personal`; `config` puts it straight into
+`~/.config/nvim`. The working tree is copied as it is, so uncommitted changes
+are tested.
+
+```bash
+tests/container-test.sh debian:13 user repo
+```
+
+`tests/runtime-rollback-test.sh IMAGE` checks the Java/Python/Ruby installs on
+releases that need them: a fresh install that fails validation, a real
+install, an upgrade that builds but fails validation, and a rerun. After each
+failure nothing may be left behind and the previous runtime must still work.
+
+`tests/settings-test.sh IMAGE` installs GNOME Terminal (and Ptyxis where it is
+packaged) in a container with a D-Bus session and checks the personal
+settings: the first run sets the font, `--yes` keeps every customization
+(including `lua/custom/` across `backup-replace` and `upgrade-in-place`), an
+interactive run can reset each one, and `--customize` applies its answers
+(driven by `expect`).
+
+CI (`.github/workflows/ci.yml`) runs the container test on debian:12,
+debian:13, ubuntu:22.04, ubuntu:24.04 and ubuntu:26.10, the rollback test on
+debian:12 and ubuntu:22.04, and the settings test on debian:12 and
+ubuntu:26.10. All three read `DOCKER_NETWORK` (default `host`) and
+`KEEP_LOGS_DIR` (copy the logs there).
+
+</details>
 
 ---
 
-### Bootstrap-Managed Python Provider
+## Hotkeys
 
-The bootstrap script creates this dedicated Neovim Python provider venv:
+The leader key is **Space**: `<leader>f` means Space, then f. `<C-n>` means
+Ctrl+n. Leader mappings only work in the mode they are defined for, so they
+never fire while you type in insert mode.
 
-```text
-~/.local/share/nvim/python/venv
-```
+To change the leader key or any of these, run `./update.sh --customize` or edit
+`lua/custom/keymaps.lua`; see *Personal settings and --customize* under
+[Learn more](#learn-more). Your changes survive updates.
 
-It installs:
+**Try these first:**
 
-```text
-pynvim
-debugpy
-ruff
-black
-isort
-mypy
-```
-
-This avoids Debian externally-managed Python issues and matches the `init.lua` setting:
-
-```lua
-vim.g.python3_host_prog = vim.fn.expand '~/.local/share/nvim/python/venv/bin/python'
-```
-
----
-
-### Bootstrap-Managed Bashrc Block
-
-The script adds a managed block to:
-
-```text
-~/.bashrc
-```
-
-The block is marked with:
-
-```bash
-# >>> nvim-personal bootstrap >>>
-...
-# <<< nvim-personal bootstrap <<<
-```
-
-It adds clean PATH support for:
-
-```text
-~/.local/bin
-~/.cargo/env
-~/.local/bin/env
-/usr/local/go/bin
-~/go/bin
-```
-
-It does **not** add `/usr/bin/npm` to PATH because PATH entries must be directories.
-
----
-
-### Post-Bootstrap Validation
-
-After the script finishes, reload the shell environment:
-
-```bash
-source ~/.bashrc
-```
-
-Then open Neovim:
-
-```bash
-nvim
-```
-
-Inside Neovim, run:
-
-```vim
-:ConfigHealth
-:checkhealth
-:Lazy
-:Mason
-:LspInfo
-:TSInstallInfo
-```
-
-Useful shell checks:
-
-```bash
-which nvim
-which git
-which rg
-which fd
-which node
-which npm
-which python3
-which go
-which gopls
-which cargo
-which stylua
-```
-
-Core keymaps to test:
-
-```text
-Ctrl-p      Telescope find files
-Ctrl-g      Telescope live grep
-Ctrl-n      Neo-tree reveal current file
-Space f     Format current file/range
-Space l     Lint current file
-Space d b   Toggle debug breakpoint
-Space g s   Git stage hunk
-```
-
----
-
-### Bootstrap Troubleshooting
-
-If the script cannot clone with SSH, rerun with HTTPS:
-
-```bash
-./bootstrap.sh --repo-mode https
-```
-
-If apt package installation fails, rerun after fixing apt:
-
-```bash
-sudo apt update
-sudo apt --fix-broken install
-./bootstrap.sh
-```
-
-If Neovim validation fails, open Neovim manually and inspect:
-
-```vim
-:messages
-:Lazy
-:checkhealth
-:ConfigHealth
-```
-
-If Vivify fails after bootstrap:
-
-```bash
-cd ~/.local/share/nvim/lazy/vivify.vim
-yarn install
-```
-
-If `fd` is missing on Debian:
-
-```bash
-sudo apt install -y fd-find
-mkdir -p ~/.local/bin
-ln -sf "$(which fdfind)" ~/.local/bin/fd
-```
-
-If the Python provider check fails:
-
-```bash
-ls ~/.local/share/nvim/python/venv/bin/python
-~/.local/share/nvim/python/venv/bin/python -m pip show pynvim
-```
-
-## 9. Updating an Existing Neovim Instance to This Refactored System
-
-Use this section when a VM already has the old Kickstart-style config and you want to migrate it to the refactored structure.
-
-### 9.1 Back up the existing config
-
-```bash
-cp -a ~/.config/nvim ~/.config/nvim.backup.$(date +%Y%m%d-%H%M%S)
-```
-
-Optional backup of data/cache directories:
-
-```bash
-cp -a ~/.local/share/nvim ~/.local/share/nvim.backup.$(date +%Y%m%d-%H%M%S) 2>/dev/null || true
-cp -a ~/.cache/nvim ~/.cache/nvim.backup.$(date +%Y%m%d-%H%M%S) 2>/dev/null || true
-```
-
-### 9.2 Confirm the desired active structure
-
-The active structure should be:
-
-```text
-~/.config/nvim/init.lua
-~/.config/nvim/lua/health.lua
-~/.config/nvim/lua/vim-options.lua
-~/.config/nvim/lua/plugins/*.lua
-```
-
-Remove old active plugin directories once everything has been migrated:
-
-```bash
-rm -rf ~/.config/nvim/lua/kickstart
-rm -rf ~/.config/nvim/lua/custom
-```
-
-Only do this after confirming the useful files have been migrated.
-
-### 9.3 Confirm `init.lua` only imports the active plugin directory
-
-Check:
-
-```bash
-grep -R "import =" ~/.config/nvim/init.lua
-```
-
-Expected:
-
-```lua
-{ import = 'plugins' },
-```
-
-Not expected:
-
-```lua
-{ import = 'kickstart.plugins' },
-{ import = 'custom.plugins' },
-```
-
-### 9.4 Reset or resync plugins
-
-To use versions pinned by `lazy-lock.json`:
-
-```vim
-:Lazy restore
-```
-
-To install/sync everything currently declared:
-
-```vim
-:Lazy sync
-```
-
-To update plugins to newer versions:
-
-```vim
-:Lazy update
-```
-
-After changing plugin files, restart Neovim:
-
-```vim
-:qa
-```
-
-```bash
-nvim
-```
-
-### 9.5 Validate the migrated instance
-
-Run:
-
-```vim
-:ConfigHealth
-:checkhealth
-:Lazy
-:Mason
-:LspInfo
-:TSInstallInfo
-```
-
-From shell:
-
-```bash
-nvim --headless "+Lazy sync" +qa
-```
-
-If Treesitter changed:
-
-```bash
-nvim --headless "+TSUpdate" +qa
-```
-
----
-
-## 10. Plugin Summary
-
-| File | Plugin / Purpose |
+| Key | What happens |
 |---|---|
-| `autopairs.lua` | `nvim-autopairs`; automatic bracket/quote pairing |
-| `completions.lua` | `nvim-cmp`, `LuaSnip`, completion sources |
-| `dashboard.lua` | `alpha-nvim` dashboard |
-| `debug.lua` | `nvim-dap`, `dap-ui`, Go/Python debugging |
-| `formatting.lua` | `conform.nvim` formatting |
-| `gitsigns.lua` | Git signs and hunk actions |
-| `indent_line.lua` | Indentation guides |
-| `linting.lua` | `nvim-lint` linting |
-| `lsp-config.lua` | Mason and LSP setup |
-| `lualine.lua` | Statusline |
-| `vivify.lua` | Vivify Markdown/browser preview |
-| `neotree.lua` | File tree |
-| `nightfox.lua` | Colorscheme |
-| `telescope.lua` | Fuzzy finding |
-| `treesitter.lua` | Syntax parsing, highlighting, textobjects |
+| `<C-p>` | Telescope file picker opens |
+| `<C-g>` | Telescope live grep opens |
+| `<C-n>` | Neo-tree reveals the current file |
+| `<leader>f` | The file is formatted |
+| `<leader>l` | The file is linted |
+| `<leader>db` | A breakpoint toggles |
+| `<leader>gs` | The Git hunk is staged |
+| `<leader>mp` | Vivify opens a Markdown preview |
 
----
+### General and LSP
 
-## 11. Hotkey Quick Reference
-
-This setup uses Space as leader:
-
-```text
-<leader> = Space
-```
-
-So:
-
-```text
-<leader>f = Space, then f
-```
-
-Leader mappings are normal-mode mappings unless otherwise stated. They do not trigger while typing text in insert mode.
-
----
-
-### General / LSP
-
-Defined in:
-
-```text
-lua/vim-options.lua
-```
+<sub>`lua/vim-options.lua`</sub>
 
 | Key | Mode | Action |
-|---|---:|---|
+|---|---|---|
 | `<C-n>` | Normal | Reveal current file in Neo-tree |
 | `<C-k>` | Normal | Show LSP hover documentation |
 | `<C-d>` | Normal | Go to LSP definition |
 | `<C-a>` | Normal / Visual | Show LSP code actions |
+| `:ConfigHealth` | Command | Same as `:checkhealth nvim-personal` |
 
-Formatting should be handled by `formatting.lua` / conform.nvim, not by raw `vim.lsp.buf.format()` in `vim-options.lua`.
+### Find (Telescope)
 
----
-
-### Config Health
-
-Defined through `lua/health.lua` and a user command in `vim-options.lua`.
-
-| Command | Action |
-|---|---|
-| `:ConfigHealth` | Run custom config health check |
-| `:lua require('health').check()` | Run custom config health check manually |
-
-No default hotkey is assigned.
-
----
-
-### Formatting
-
-Defined in:
-
-```text
-lua/plugins/formatting.lua
-```
+<sub>`lua/plugins/telescope.lua`</sub>
 
 | Key | Mode | Action |
-|---|---:|---|
-| `<leader>f` | Normal / Visual | Format current file or selected range with conform.nvim |
-
-Format-on-save is enabled.
-
-Common formatter mapping:
-
-| Filetype | Formatter |
-|---|---|
-| Python | `isort`, then `black` |
-| Lua | `stylua` |
-| Shell | `shfmt` |
-| JavaScript / TypeScript | `prettier` |
-| HTML / CSS / JSON / YAML / Markdown | `prettier` |
-| C / C++ | `clang-format` |
-| Go | `gofmt` |
-| Terraform | `terraform_fmt` |
-
----
-
-### Linting
-
-Defined in:
-
-```text
-lua/plugins/linting.lua
-```
-
-| Key | Mode | Action |
-|---|---:|---|
-| `<leader>l` | Normal | Trigger linting for current file |
-
-Automatic linting runs on:
-
-```text
-BufEnter
-BufWritePost
-InsertLeave
-```
-
-The automatic lint callback should only run in modifiable buffers:
-
-```lua
-if vim.opt_local.modifiable:get() then
-  lint.try_lint()
-end
-```
-
-Common linter mapping:
-
-| Filetype | Linter |
-|---|---|
-| Python | `pylint` |
-| Shell | `shellcheck` |
-| JavaScript / TypeScript | `eslint_d` |
-| C / C++ | `cpplint` |
-| Go | `golangci-lint` |
-| Dockerfile | `hadolint` |
-| Markdown | `markdownlint` |
-| JSON | `jsonlint` |
-| YAML | `yamllint` |
-| Lua | `luacheck` |
-| Text | `codespell` |
-
----
-
-### Telescope
-
-Defined in:
-
-```text
-lua/plugins/telescope.lua
-```
-
-| Key | Mode | Action |
-|---|---:|---|
+|---|---|---|
 | `<C-p>` | Normal | Find files |
 | `<C-g>` | Normal | Live grep |
 | `<C-b>` | Normal | List open buffers |
 | `<C-h>` | Normal | Search help tags |
 
-Useful commands:
+### Format, lint and preview
 
-```vim
-:Telescope find_files
-:Telescope live_grep
-:Telescope buffers
-:Telescope help_tags
-```
-
----
-
-### Vivify
-
-Defined in:
-
-```text
-lua/plugins/vivify.lua
-lua/vim-options.lua
-```
-
-Recommended keymaps:
+<sub>`lua/plugins/formatting.lua`, `lua/plugins/linting.lua`, `lua/plugins/vivify.lua`</sub>
 
 | Key | Mode | Action |
-|---|---:|---|
-| `<leader>ms` | Normal | Start Vivify |
-| `<leader>mx` | Normal | Stop Vivify |
-| `<leader>mp` | Normal | Toggle Vivify |
+|---|---|---|
+| `<leader>f` | Normal / Visual | Format the file or the selected range (also runs on save) |
+| `<leader>l` | Normal | Lint the file (also runs on BufEnter, BufWritePost and InsertLeave) |
+| `<leader>mp` | Normal | Open the Vivify Markdown preview (or `:Vivify`) |
 
-Avoid using `<C-p>` for Vivify because Telescope uses `<C-p>`.
+### File explorer (Neo-tree)
 
-Commands:
+<sub>`lua/plugins/neotree.lua`. These keys work while the Neo-tree window is focused.</sub>
 
-```vim
-:Vivify
-```
+| Key | Action | Key | Action |
+|---|---|---|---|
+| `o` / `<Enter>` | Open file or directory | `a` | Add file or directory |
+| `s` | Open in horizontal split | `d` | Delete |
+| `v` | Open in vertical split | `r` | Rename |
+| `t` | Open in new tab | `y` | Copy to clipboard |
+| `C` | Close node | `x` | Cut to clipboard |
+| `z` | Close all nodes | `p` | Paste from clipboard |
+| `R` | Refresh | `q` | Close Neo-tree |
 
----
+### Git (gitsigns)
 
-### Neo-tree
-
-Global keymap:
-
-| Key | Mode | Action |
-|---|---:|---|
-| `<C-n>` | Normal | Reveal current file in Neo-tree |
-
-Neo-tree internal mappings while the Neo-tree window is focused:
-
-| Key | Action |
-|---|---|
-| `o` | Open file or directory |
-| `<Enter>` | Open file or directory |
-| `s` | Open in horizontal split |
-| `v` | Open in vertical split |
-| `t` | Open in new tab |
-| `C` | Close node |
-| `z` | Close all nodes |
-| `R` | Refresh |
-| `a` | Add file or directory |
-| `d` | Delete |
-| `r` | Rename |
-| `y` | Copy to clipboard |
-| `x` | Cut to clipboard |
-| `p` | Paste from clipboard |
-| `q` | Close Neo-tree window |
-
----
-
-### Debugging / DAP
-
-Defined in:
-
-```text
-lua/plugins/debug.lua
-```
+<sub>`lua/plugins/gitsigns.lua`</sub>
 
 | Key | Mode | Action |
-|---|---:|---|
-| `<F5>` | Normal | Debug start / continue |
-| `<F1>` | Normal | Debug step into |
-| `<F2>` | Normal | Debug step over |
-| `<F3>` | Normal | Debug step out |
-| `<leader>db` | Normal | Toggle breakpoint |
-| `<leader>dB` | Normal | Set conditional breakpoint |
-| `<leader>du` | Normal | Toggle DAP UI |
-| `<leader>dr` | Normal | Open DAP REPL |
-| `<leader>dl` | Normal | Run last debug session |
-| `<leader>dt` | Normal | Terminate debug session |
-
-Debug adapter requirements:
-
-```text
-debugpy  -> Python debugging
-delve    -> Go debugging
-```
-
----
-
-### Git / Gitsigns
-
-Defined in:
-
-```text
-lua/plugins/gitsigns.lua
-```
-
-| Key | Mode | Action |
-|---|---:|---|
-| `]c` | Normal | Jump to next Git change |
-| `[c` | Normal | Jump to previous Git change |
-| `<leader>gs` | Normal | Stage current hunk |
-| `<leader>gr` | Normal | Reset current hunk |
-| `<leader>gs` | Visual | Stage selected hunk |
-| `<leader>gr` | Visual | Reset selected hunk |
-| `<leader>gS` | Normal | Stage entire buffer |
-| `<leader>gR` | Normal | Reset entire buffer |
-| `<leader>gu` | Normal | Undo staged hunk |
+|---|---|---|
+| `]c` / `[c` | Normal | Next / previous Git change |
+| `<leader>gs` | Normal / Visual | Stage hunk or selected lines |
+| `<leader>gr` | Normal / Visual | Reset hunk or selected lines |
+| `<leader>gS` | Normal | Stage the whole buffer |
+| `<leader>gR` | Normal | Reset the whole buffer |
+| `<leader>gu` | Normal | Stage hunk; on a staged hunk, unstage it |
 | `<leader>gp` | Normal | Preview hunk |
 | `<leader>gb` | Normal | Blame current line |
-| `<leader>gd` | Normal | Diff against index |
-| `<leader>gD` | Normal | Diff against last commit |
+| `<leader>gd` | Normal | Diff against the index |
+| `<leader>gD` | Normal | Diff against the last commit |
 | `<leader>gtb` | Normal | Toggle current-line blame |
-| `<leader>gtd` | Normal | Toggle deleted lines |
+| `<leader>gtd` | Normal | Preview hunk inline, with deleted lines |
 
----
+### Debugging (DAP)
 
-### Treesitter Textobjects
-
-Defined in:
-
-```text
-lua/plugins/treesitter.lua
-```
-
-Selection keymaps:
+<sub>`lua/plugins/debug.lua`</sub>
 
 | Key | Mode | Action |
-|---|---:|---|
-| `af` | Visual / Operator-pending | Select outer function |
-| `if` | Visual / Operator-pending | Select inner function |
-| `ac` | Visual / Operator-pending | Select outer class |
-| `ic` | Visual / Operator-pending | Select inner class |
-| `aa` | Visual / Operator-pending | Select outer parameter |
-| `ia` | Visual / Operator-pending | Select inner parameter |
+|---|---|---|
+| `<F5>` | Normal | Start / continue |
+| `<F1>` | Normal | Step into |
+| `<F2>` | Normal | Step over |
+| `<F3>` | Normal | Step out |
+| `<leader>db` | Normal | Toggle breakpoint |
+| `<leader>dB` | Normal | Set conditional breakpoint |
+| `<leader>du` | Normal | Toggle the DAP UI |
+| `<leader>dr` | Normal | Open the DAP REPL |
+| `<leader>dl` | Normal | Run the last debug session |
+| `<leader>dt` | Normal | Terminate the session |
 
-Movement keymaps:
+### Code text objects and motions (treesitter)
+
+<sub>`lua/plugins/treesitter.lua`</sub>
 
 | Key | Mode | Action |
-|---|---:|---|
-| `]f` | Normal | Go to next function start |
-| `]F` | Normal | Go to next function end |
-| `[f` | Normal | Go to previous function start |
-| `[F` | Normal | Go to previous function end |
-| `]c` | Normal | Go to next class start |
-| `]C` | Normal | Go to next class end |
-| `[c` | Normal | Go to previous class start |
-| `[C` | Normal | Go to previous class end |
+|---|---|---|
+| `af` / `if` | Visual / Operator-pending | Outer / inner function |
+| `ac` / `ic` | Visual / Operator-pending | Outer / inner class |
+| `aa` / `ia` | Visual / Operator-pending | Outer / inner parameter |
+| `]f` / `[f` | Normal | Next / previous function start |
+| `]F` / `[F` | Normal | Next / previous function end |
+| `]]` / `[[` | Normal | Next / previous class start |
+| `][` / `[]` | Normal | Next / previous class end |
 
-Note: `]c` and `[c` may overlap conceptually with Gitsigns navigation. If Git hunk navigation takes precedence in Git-tracked files, use the Gitsigns mappings there.
+`]c` and `[c` are Git changes, not treesitter motions.
 
----
+### Completion and snippets
 
-### Autopairs
+<sub>`lua/plugins/completions.lua`</sub>
 
-Defined in:
+| Key | Mode | Action |
+|---|---|---|
+| `<C-Space>` | Insert | Open the completion menu |
+| `<Enter>` | Insert | Confirm the selected item |
+| `<Tab>` / `<S-Tab>` | Insert / Select | Next / previous item, or jump forward / back in a snippet |
+| `<C-e>` | Insert | Close the menu |
+| `<C-b>` / `<C-f>` | Insert | Scroll the documentation up / down |
 
-```text
-lua/plugins/autopairs.lua
-```
-
-No hotkeys.
-
-Behavior:
-
-```text
-(  ->  ()
-[  ->  []
-{  ->  {}
-"  ->  ""
-'  ->  ''
-```
-
-It also integrates with `nvim-cmp` so completion confirmation can insert paired characters for functions/methods.
+Brackets and quotes close automatically (nvim-autopairs), including after a
+completion is confirmed. The start screen, indent guides, statusline and
+colorscheme have no hotkeys of their own.
 
 ---
 
-### Indent Guides
-
-Defined in:
-
-```text
-lua/plugins/indent_line.lua
-```
-
-No hotkeys.
-
-Behavior:
-
-```text
-Adds indentation guides in normal code buffers.
-Excludes dashboards, Neo-tree, Lazy, Mason, and similar plugin windows.
-```
-
----
-
-## 12. Updating and Maintaining Components
-
-### Lazy Plugins
-
-Open Lazy:
-
-```vim
-:Lazy
-```
-
-Common commands:
-
-```vim
-:Lazy sync
-:Lazy restore
-:Lazy update
-:Lazy clean
-:Lazy check
-:Lazy log
-```
-
-Use `restore` when you want the versions pinned by `lazy-lock.json`:
-
-```vim
-:Lazy restore
-```
-
-Use `update` when you want to update plugins and refresh `lazy-lock.json`:
-
-```vim
-:Lazy update
-```
-
-Use `sync` after editing plugin specs:
-
-```vim
-:Lazy sync
-```
-
----
-
-### Mason Tools
-
-Open Mason:
-
-```vim
-:Mason
-```
-
-Update registry/packages:
-
-```vim
-:MasonUpdate
-```
-
-Mason Tool Installer config lives in:
-
-```text
-lua/plugins/lsp-config.lua
-```
-
-Look for:
-
-```lua
-require('mason-tool-installer').setup {
-  ensure_installed = {
-    ...
-  },
-}
-```
-
-Add CLI tools there.
-
-Examples:
-
-```lua
-'black',
-'isort',
-'ruff',
-'stylua',
-'shellcheck',
-'shfmt',
-'prettier',
-'gofumpt',
-'golangci-lint',
-'debugpy',
-'delve',
-```
-
----
-
-### LSP Servers
-
-LSP server installation and setup live in:
-
-```text
-lua/plugins/lsp-config.lua
-```
-
-Mason LSP installation list:
-
-```lua
-require('mason-lspconfig').setup {
-  ensure_installed = {
-    ...
-  },
-}
-```
-
-Server-specific config lives in the `servers` table:
-
-```lua
-local servers = {
-  lua_ls = {},
-  pyright = {},
-  bashls = {},
-}
-```
-
-Verify:
-
-```vim
-:LspInfo
-:checkhealth lsp
-```
-
----
-
-### Treesitter
-
-Config lives in:
-
-```text
-lua/plugins/treesitter.lua
-```
-
-Update parsers:
-
-```vim
-:TSUpdate
-```
-
-Install a parser:
-
-```vim
-:TSInstall python
-:TSInstall lua
-:TSInstall markdown
-```
-
-View parser status:
-
-```vim
-:TSInstallInfo
-```
-
-Health check:
-
-```vim
-:checkhealth nvim-treesitter
-```
-
-Compiler dependencies:
-
-```bash
-sudo apt install -y build-essential gcc g++ make
-```
-
----
-
-### Formatters
-
-Config lives in:
-
-```text
-lua/plugins/formatting.lua
-```
-
-Check health:
-
-```vim
-:checkhealth conform
-```
-
-Manual format:
-
-```text
-<leader>f
-```
-
-Verify tools:
-
-```bash
-which stylua
-which black
-which isort
-which prettier
-which shfmt
-which clang-format
-which gofmt
-```
-
----
-
-### Linters
-
-Config lives in:
-
-```text
-lua/plugins/linting.lua
-```
-
-Manual lint:
-
-```text
-<leader>l
-```
-
-Verify tools:
-
-```bash
-which pylint
-which ruff
-which eslint_d
-which shellcheck
-which cpplint
-which golangci-lint
-which hadolint
-which jsonlint
-which yamllint
-which markdownlint
-which luacheck
-which codespell
-```
-
----
-
-### Debugging / DAP
-
-Config lives in:
-
-```text
-lua/plugins/debug.lua
-```
-
-Mason-managed adapters:
-
-```text
-debugpy
-delve
-```
-
-Verify Python debug adapter:
-
-```bash
-~/.local/share/nvim/python/venv/bin/python -m debugpy --help
-```
-
-Verify Go debug adapter:
-
-```bash
-which dlv
-```
-
-Open Mason:
-
-```vim
-:Mason
-```
-
----
-
-### Telescope
-
-Config lives in:
-
-```text
-lua/plugins/telescope.lua
-```
-
-Check health:
-
-```vim
-:checkhealth telescope
-```
-
-Test:
-
-```vim
-:Telescope find_files
-:Telescope live_grep
-:Telescope buffers
-:Telescope help_tags
-```
-
-Required tools:
-
-```bash
-sudo apt install -y ripgrep fd-find
-```
-
----
-
-### Neo-tree
-
-Config lives in:
-
-```text
-lua/plugins/neotree.lua
-```
-
-Commands:
-
-```vim
-:Neotree
-:Neotree filesystem reveal left
-```
-
-Shortcut:
-
-```text
-<C-n>
-```
-
-If image support causes VM/terminal issues, remove this optional dependency from `neotree.lua`:
-
-```lua
-'3rd/image.nvim',
-```
-
-Then run:
-
-```vim
-:Lazy sync
-```
-
----
-
-### Vivify
-
-Config lives in:
-
-```text
-lua/plugins/vivify.lua
-```
-
-Commands:
-
-```vim
-:Vivify
-:Vivify
-:Vivify
-```
-
-If the plugin does not work, manually install its web app dependencies:
-
-```bash
-cd ~/.local/share/nvim/lazy/vivify.vim
-yarn install
-```
-
-Required packages:
-
-```bash
-sudo apt install -y nodejs npm
-sudo npm install -g yarn
-```
-
-In a VM or headless environment, the browser may not open automatically. The config should echo a preview URL that can be copied into a host browser.
-
----
-
-### Nightfox / Colorscheme
-
-Config lives in:
-
-```text
-lua/plugins/nightfox.lua
-```
-
-Current colorscheme:
-
-```lua
-vim.cmd.colorscheme 'nightfox'
-```
-
----
-
-### Lualine
-
-Config lives in:
-
-```text
-lua/plugins/lualine.lua
-```
-
-Recommended theme:
-
-```lua
-theme = 'auto'
-```
-
-This allows lualine to follow the active colorscheme.
-
----
-
-## 13. Validation Checklist
-
-After setup or major changes, run:
-
-```bash
-nvim --headless "+Lazy sync" +qa
-```
-
-Then open Neovim:
-
-```bash
-nvim
-```
-
-Inside Neovim:
-
-```vim
-:ConfigHealth
-:checkhealth
-:Lazy
-:Mason
-:LspInfo
-:TSInstallInfo
-```
-
-Test core commands:
-
-```vim
-:Telescope find_files
-:Telescope live_grep
-:Neotree filesystem reveal left
-:Vivify
-```
-
-Test core mappings:
-
-```text
-<C-p>       Telescope find files
-<C-g>       Telescope live grep
-<C-n>       Neo-tree reveal left
-<leader>f   Format with conform
-<leader>l   Lint current file
-<leader>db  Toggle debug breakpoint
-<leader>gs  Git stage hunk
-```
-
----
-
-## 14. Troubleshooting
-
-### Neovim opens without this config
-
-Check:
-
-```bash
-ls ~/.config/nvim/init.lua
-```
-
-### Plugin files exist but do not load
-
-Confirm `init.lua` imports only:
-
-```lua
-{ import = 'plugins' },
-```
-
-### `lazy.nvim requires Neovim >= 0.8.0`
-
-Check your active Neovim version:
-
-```bash
-which nvim
-nvim --version
-```
-
-If it reports an old Debian package such as:
-
-```text
-/usr/bin/nvim
-NVIM v0.7.2
-```
-
-install or activate the modern official Neovim release:
-
-```bash
-mkdir -p ~/tools/neovim
-cd ~/tools/neovim
-
-curl -fLO https://github.com/neovim/neovim/releases/latest/download/nvim-linux-x86_64.tar.gz
-rm -rf nvim-linux-x86_64
-tar xzf nvim-linux-x86_64.tar.gz
-
-mkdir -p ~/.local/bin
-ln -sf "$HOME/tools/neovim/nvim-linux-x86_64/bin/nvim" "$HOME/.local/bin/nvim"
-
-source ~/.bashrc
-hash -r
-
-which nvim
-nvim --version
-```
-
-Expected:
-
-```text
-/home/dev1/.local/bin/nvim
-```
-
-Then rerun:
-
-```bash
-nvim --headless "+Lazy sync" +qa
-```
-
-
-### Lazy errors
-
-Run:
-
-```vim
-:Lazy
-:Lazy sync
-:messages
-```
-
-### Python provider errors
-
-Check:
-
-```bash
-ls ~/.local/share/nvim/python/venv/bin/python
-~/.local/share/nvim/python/venv/bin/python -m pip show pynvim
-```
-
-Inside Neovim:
-
-```vim
-:checkhealth provider
-```
-
-### Telescope live grep fails
-
-Install ripgrep:
-
-```bash
-sudo apt install -y ripgrep
-```
-
-### Telescope file search fails or is slow
-
-Fix `fd`:
-
-```bash
-sudo apt install -y fd-find
-mkdir -p ~/.local/bin
-ln -sf "$(which fdfind)" ~/.local/bin/fd
-```
-
-### Treesitter parser build fails
-
-Install compiler tooling:
-
-```bash
-sudo apt install -y build-essential gcc g++ make
-```
-
-Then:
-
-```vim
-:TSUpdate
-```
-
-### Icons, dashboard, or Neo-tree glyphs look broken
-
-This usually means the terminal is not using a Nerd Font.
-
-Verify the font is installed:
-
-```bash
-fc-list | grep -i "JetBrains.*Nerd"
-```
-
-Then set GNOME Terminal manually:
-
-```text
-GNOME Terminal → Preferences → your active profile → Text
-Enable Custom font
-Select JetBrainsMono Nerd Font or JetBrainsMono Nerd Font Mono
-Close and reopen the terminal
-```
-
-If you are using SSH or a terminal from the host OS, install and select the Nerd Font on the host terminal application. Font rendering is controlled by the terminal client.
-
-### Vivify does not open
-
-Install Node/Yarn tooling:
-
-```bash
-sudo apt install -y nodejs npm
-sudo npm install -g yarn
-```
-
-Then:
-
-```bash
-cd ~/.local/share/nvim/lazy/vivify.vim
-yarn install
-```
-
-### Neo-tree image errors in VM
-
-Remove optional image support:
-
-```lua
-'3rd/image.nvim',
-```
-
-Then:
-
-```vim
-:Lazy sync
-```
-
-### Gitsigns does not show signs
-
-Confirm the file is inside a Git repository:
-
-```bash
-git status
-```
-
-Confirm Git exists:
-
-```bash
-which git
-```
-
-### DAP / Debugging does not work
-
-Check Mason:
-
-```vim
-:Mason
-```
-
-Verify Python debugpy:
-
-```bash
-~/.local/share/nvim/python/venv/bin/python -m debugpy --help
-```
-
-Verify Go Delve:
-
-```bash
-which dlv
-```
-
----
-
-## 15. Quick Command Reference
-
-```vim
-:ConfigHealth       Run custom health checks
-:checkhealth        Run Neovim/plugin health checks
-:Lazy               Open Lazy plugin manager
-:Lazy sync          Install/sync plugins
-:Lazy restore       Restore locked plugin versions
-:Lazy update        Update plugins
-:Mason              Open Mason tool manager
-:MasonUpdate        Update Mason registry/packages
-:LspInfo            Show attached LSP clients
-:TSUpdate           Update Treesitter parsers
-:TSInstallInfo      Show Treesitter parser status
-:Telescope          Open Telescope picker list
-:Neotree            Open Neo-tree
-:Vivify    Start Vivify
-```
-
----
-
-Bootstrap from repo root:
-
-```bash
-chmod +x bootstrap.sh
-./bootstrap.sh
-```
-
-## 16. Minimal Final Smoke Test
-
-Run this after any fresh install or major refactor:
-
-```bash
-source ~/.bashrc
-
-nvim --headless "+Lazy sync" +qa
-nvim --headless "+TSUpdate" +qa
-```
-
-Then inside Neovim:
-
-```vim
-:ConfigHealth
-:checkhealth
-:Lazy
-:Mason
-:LspInfo
-:TSInstallInfo
-```
-
-Open a few test files:
-
-```bash
-nvim README.md
-nvim test.py
-nvim test.lua
-nvim test.sh
-```
-
-Confirm:
-
-```text
-Telescope opens with Ctrl+p
-Neo-tree opens/reveals with Ctrl+n
-Formatting works with Space f
-Linting works with Space l
-Git signs appear inside a Git repo
-DAP breakpoint toggles with Space d b
-Vivify opens with Space m p
-```
-
-If those work, the build is operational.
+## About
+
+nvim-personal is made by **A.M. Turing**, starting from
+[kickstart.nvim](https://github.com/nvim-lua/kickstart.nvim), and released under
+the MIT Licence. See [LICENSE.md](LICENSE.md).

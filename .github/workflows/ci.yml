@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: shellcheck and stylua
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: shellcheck
+        run: shellcheck bootstrap.sh update.sh tests/*.sh
+
+      - name: stylua
+        uses: JohnnyMorganz/stylua-action@v5
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          version: 2.5.2
+          args: --check .
+
+  bootstrap:
+    # Runs ./bootstrap.sh --yes twice in a fresh container per distro, then
+    # ./update.sh and ./update.sh --restore-lock. The script's last headless
+    # step opens Markdown, Go, Lua, shell, Java, Ruby and HTML files and exits
+    # non-zero on any error message, so a broken config fails the job.
+    name: bootstrap ${{ matrix.image }} (${{ matrix.as }}, ${{ matrix.location }})
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "debian:12", as: root, location: config }
+          - { image: "debian:13", as: user, location: repo }
+          - { image: "ubuntu:22.04", as: user, location: repo }
+          - { image: "ubuntu:24.04", as: root, location: repo }
+          - { image: "ubuntu:26.10", as: user, location: repo }
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Bootstrap twice, then update, in ${{ matrix.image }}
+        env:
+          KEEP_LOGS_DIR: ${{ github.workspace }}/bootstrap-logs
+        run: tests/container-test.sh "${{ matrix.image }}" "${{ matrix.as }}" "${{ matrix.location }}"
+
+      - name: Upload bootstrap logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bootstrap-logs-${{ strategy.job-index }}
+          path: bootstrap-logs/
+          if-no-files-found: ignore
+
+  runtime-rollback:
+    # The Java/Python/Ruby installs on releases whose own are too old: a failed
+    # install or upgrade must roll back completely (tests/runtime-rollback-test.sh).
+    name: runtime rollback ${{ matrix.image }}
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "ubuntu:22.04"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install, fail, upgrade and roll back in ${{ matrix.image }}
+        env:
+          KEEP_LOGS_DIR: ${{ github.workspace }}/rollback-logs
+        run: tests/runtime-rollback-test.sh "${{ matrix.image }}"
+
+      - name: Upload rollback logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rollback-logs-${{ strategy.job-index }}
+          path: rollback-logs/
+          if-no-files-found: ignore
+
+  settings:
+    # Terminal font, login shell and lua/custom/ overrides: set on the first
+    # run, kept by --yes, reset on request, changed by --customize
+    # (tests/settings-test.sh; GNOME Terminal, plus Ptyxis on ubuntu:26.10).
+    name: personal settings ${{ matrix.image }}
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "ubuntu:26.10"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Keep, reset and customize settings in ${{ matrix.image }}
+        env:
+          KEEP_LOGS_DIR: ${{ github.workspace }}/settings-logs
+        run: tests/settings-test.sh "${{ matrix.image }}"
+
+      - name: Upload settings logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: settings-logs-${{ strategy.job-index }}
+          path: settings-logs/
+          if-no-files-found: ignore
