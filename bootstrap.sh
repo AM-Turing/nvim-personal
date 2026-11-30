@@ -257,7 +257,10 @@ is_config_checkout() {
 fetch_verified() {
   local url="$1" sha="$2" dest="$3"
   log "Downloading $url"
-  if ! curl -fsSL --retry 3 --retry-delay 2 -o "$dest" "$url"; then
+  # --retry-all-errors: GitHub's release CDN sometimes answers with a
+  # non-standard status (seen: 618) that plain --retry treats as permanent.
+  # Safe to retry anything, since the checksum is verified below.
+  if ! curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors -o "$dest" "$url"; then
     warn "Download failed: $url"
     rm -f "$dest"
     return 1
