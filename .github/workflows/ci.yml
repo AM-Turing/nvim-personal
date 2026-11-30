@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: shellcheck
-        run: shellcheck bootstrap.sh update.sh tests/container-test.sh
+        run: shellcheck bootstrap.sh update.sh tests/container-test.sh tests/runtime-rollback-test.sh
 
       - name: stylua
         uses: JohnnyMorganz/stylua-action@v5
@@ -26,9 +26,10 @@ jobs:
           args: --check .
 
   bootstrap:
-    # Runs ./bootstrap.sh --yes twice in a fresh container per distro. The
-    # script's last headless step opens Markdown, Go, Lua and shell files and
-    # exits non-zero on any error message, so a broken config fails the job.
+    # Runs ./bootstrap.sh --yes twice in a fresh container per distro, then
+    # ./update.sh and ./update.sh --restore-lock. The script's last headless
+    # step opens Markdown, Go, Lua, shell, Java, Ruby and HTML files and exits
+    # non-zero on any error message, so a broken config fails the job.
     name: bootstrap ${{ matrix.image }} (${{ matrix.as }}, ${{ matrix.location }})
     needs: lint
     runs-on: ubuntu-24.04
@@ -45,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Bootstrap twice in ${{ matrix.image }}
+      - name: Bootstrap twice, then update, in ${{ matrix.image }}
         env:
           KEEP_LOGS_DIR: ${{ github.workspace }}/bootstrap-logs
         run: tests/container-test.sh "${{ matrix.image }}" "${{ matrix.as }}" "${{ matrix.location }}"
@@ -56,4 +57,31 @@ jobs:
         with:
           name: bootstrap-logs-${{ strategy.job-index }}
           path: bootstrap-logs/
+          if-no-files-found: ignore
+
+  runtime-rollback:
+    # The Java/Python/Ruby installs on releases whose own are too old: a failed
+    # install or upgrade must roll back completely (tests/runtime-rollback-test.sh).
+    name: runtime rollback ${{ matrix.image }}
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "ubuntu:22.04"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install, fail, upgrade and roll back in ${{ matrix.image }}
+        env:
+          KEEP_LOGS_DIR: ${{ github.workspace }}/rollback-logs
+        run: tests/runtime-rollback-test.sh "${{ matrix.image }}"
+
+      - name: Upload rollback logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rollback-logs-${{ strategy.job-index }}
+          path: rollback-logs/
           if-no-files-found: ignore
