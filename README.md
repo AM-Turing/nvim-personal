@@ -39,6 +39,10 @@ The bootstrap does the parts that usually go wrong by hand:
   are installed and checked before the script exits, then a smoke test opens
   Markdown, Go, Lua, shell, Java, Ruby and HTML files and fails the run on any
   error.
+- *It sets up the rest and respects your changes:* on a GNOME desktop the
+  terminal font is set too. If you later change the font, login shell, leader
+  key, colorscheme or hotkeys, reruns and updates keep your choices (or ask),
+  and `--customize` walks you through changing them.
 
 ---
 
@@ -102,8 +106,10 @@ tested.
    has passed. The first run takes about ten minutes. Add `--yes` to accept
    every default without prompts. It is safe to run again.
 
-3. **Pick the font.** Set your terminal's font to **JetBrainsMono Nerd Font**,
-   which the bootstrap installed, so icons render. See *Terminal font* under
+3. **Check the font.** On a GNOME desktop (GNOME Terminal, or Ptyxis on
+   Ubuntu 25.10 and later) the bootstrap sets the terminal font to
+   **JetBrainsMono Nerd Font Mono 11** for you. Over SSH, or with another
+   terminal, select it yourself so icons render; see *Terminal font* under
    [Learn more](#learn-more).
 
 4. **Open a new shell and start Neovim.**
@@ -121,8 +127,14 @@ plugins back to the versions in the committed `lazy-lock.json`.
 
 If `~/.config/nvim` already exists and differs from the checkout, the script
 asks whether to back it up and replace it (the default with `--yes`), update it
-in place, or leave it alone. Cloning straight into `~/.config/nvim` and running
-`./bootstrap.sh` there also works.
+in place, or leave it alone. Your personal overrides in `lua/custom/` are kept
+either way. Cloning straight into `~/.config/nvim` and running `./bootstrap.sh`
+there also works.
+
+To change the terminal font, login shell, leader key, colorscheme or hotkeys,
+add `--customize` to either script: after everything is installed it shows
+each setting with its current value and the default, and applies what you pick.
+See *Personal settings and --customize* under [Learn more](#learn-more).
 
 ---
 
@@ -225,6 +237,56 @@ the log directory first).
 </details>
 
 <details>
+<summary><b>Personal settings and --customize</b></summary>
+
+These five settings are yours to change. A new machine gets the defaults:
+
+| Setting | Default | Where it lives |
+|---|---|---|
+| Terminal font | JetBrainsMono Nerd Font Mono 11 | GNOME Terminal's default profile; Ptyxis (one font for all profiles) |
+| Login shell | bash (never changed unless you ask) | `chsh` |
+| Leader key | Space | `~/.config/nvim/lua/custom/options.lua` |
+| Colorscheme | nightfox | `~/.config/nvim/lua/custom/colorscheme.lua` |
+| Hotkeys | the [Hotkeys](#hotkeys) below | `~/.config/nvim/lua/custom/keymaps.lua` |
+
+On a machine that already has its own choices, nothing is thrown away:
+
+- **`./bootstrap.sh` or `./update.sh`** asks about each setting that differs
+  from the default: keep yours, or go back to the default.
+- **With `--yes`** your choices are kept, and the summary at the end lists
+  them.
+- **With `--customize`** the script walks through all five once everything is
+  installed: it shows the current value and the default, applies what you pick
+  (sets the font, runs `chsh`, writes the files in `lua/custom/`), and tells
+  you how to change it later. It needs a terminal to answer in.
+
+The terminal font is set on the first run on a machine, even if the terminal
+had another font; that font is recorded in
+`~/.local/state/nvim-personal/settings`, and `--customize` offers to bring it
+back. After that, a font you choose yourself counts as your choice.
+
+`lua/custom/` is gitignored, so `git pull` never touches it, and the scripts
+carry it over when they replace `~/.config/nvim`. When you go back to a
+default, the file is first copied to
+`~/.local/state/nvim-personal/backups/custom-<timestamp>/`.
+
+You can also edit the files in `lua/custom/` yourself. `keymaps.lua` returns a
+list of mappings; `false` removes a default mapping:
+
+```lua
+return {
+  { 'n', '<leader>w', '<cmd>write<CR>', { desc = 'Save file' } },
+  { 'n', '<C-d>', false }, -- <C-d> scrolls again instead of going to the definition
+}
+```
+
+Your hotkeys are applied after the defaults and again whenever a plugin loads,
+so they win. `:checkhealth nvim-personal` shows which overrides are in use and
+reports a broken `keymaps.lua`.
+
+</details>
+
+<details>
 <summary><b>All options</b></summary>
 
 Output of `./bootstrap.sh --help`:
@@ -238,7 +300,13 @@ Usage:
 
 General:
   -y, --yes                Non-interactive: accept defaults, never prompt.
-  --update                 Update mode: git pull ~/.config/nvim, refresh the
+                           Personal settings that differ from the defaults
+                           (terminal font, login shell, leader key,
+                           colorscheme, hotkeys) are kept and listed.
+  --customize              After everything is installed, walk through those
+                           personal settings (current value and default) and
+                           apply what you choose. Needs a terminal.
+  --update                Update mode: git pull ~/.config/nvim, refresh the
                            pinned tools, update plugins (rewrites lazy-lock.json),
                            Mason packages and treesitter parsers.
   --restore-lock           With --update: restore plugins to the committed
@@ -274,12 +342,14 @@ Examples:
   ./bootstrap.sh
   ./bootstrap.sh --yes --repo-mode https
   ./bootstrap.sh --update --restore-lock
+  ./update.sh --customize
 ```
 
 With `--existing-mode`, `backup-replace` moves the old config to
 `~/.config/nvim.backup.<timestamp>` and installs a fresh copy,
 `upgrade-in-place` backs it up and then rsyncs the checkout over it
 (`--delete`, excluding `.git`), and `skip` leaves `~/.config/nvim` alone.
+`lua/custom/` (your overrides) is kept by all three.
 
 </details>
 
@@ -287,20 +357,23 @@ With `--existing-mode`, `backup-replace` moves the old config to
 <summary><b>Terminal font</b></summary>
 
 Neo-tree, lualine, the start screen and nvim-web-devicons use Nerd Font glyphs.
-The bootstrap installs JetBrainsMono Nerd Font, but the terminal has to be told
-to use it. Check that it is installed:
+The bootstrap installs JetBrainsMono Nerd Font and, when it runs in a GNOME
+desktop session, sets **JetBrainsMono Nerd Font Mono 11** in GNOME Terminal's
+default profile and in Ptyxis (whichever are installed). It also works from an
+SSH login into a machine where you are logged in on the desktop. See
+*Personal settings and --customize* for how a font you pick yourself is kept.
+
+Check that the font is installed:
 
 ```bash
 fc-list | grep -i "JetBrains.*Nerd"
 ```
 
-In GNOME Terminal: **Preferences → your profile → Text → Custom font**, choose
-**JetBrainsMono Nerd Font** (or **JetBrainsMono Nerd Font Mono**), then reopen
-the terminal.
-
-Over SSH, or with a terminal on another machine, select the font in the
-terminal application on that machine; that is where the rendering happens. To
-skip the font install, pass `--skip-nerd-font-install`.
+Elsewhere, set it by hand. In GNOME Terminal: **Preferences → your profile →
+Text → Custom font**; in Ptyxis, the font setting in its Preferences. Over SSH,
+select the font in the terminal on the machine you connect from; that is where
+the rendering happens. To skip the font install, pass
+`--skip-nerd-font-install`.
 
 </details>
 
@@ -379,8 +452,10 @@ lua/nvim-personal/tools.lua     Mason package list
 lua/nvim-personal/parsers.lua   treesitter parser list
 lua/nvim-personal/health.lua    :checkhealth nvim-personal
 lua/nvim-personal/bootstrap.lua headless steps: plugins, tools, parsers, smoke test
+lua/nvim-personal/custom.lua    loads your overrides from lua/custom/ (gitignored)
 tests/container-test.sh         bootstrap, rerun and update in a fresh container
 tests/runtime-rollback-test.sh  Java/Python/Ruby install and rollback checks
+tests/settings-test.sh          font, login shell and lua/custom/ keep/reset/--customize
 docs/readme/                    screenshots for this file
 ```
 
@@ -390,7 +465,7 @@ docs/readme/                    screenshots for this file
 <summary><b>Development and testing</b></summary>
 
 ```bash
-shellcheck bootstrap.sh update.sh tests/container-test.sh tests/runtime-rollback-test.sh
+shellcheck bootstrap.sh update.sh tests/*.sh
 stylua --check .
 ```
 
@@ -412,10 +487,18 @@ releases that need them: a fresh install that fails validation, a real
 install, an upgrade that builds but fails validation, and a rerun. After each
 failure nothing may be left behind and the previous runtime must still work.
 
+`tests/settings-test.sh IMAGE` installs GNOME Terminal (and Ptyxis where it is
+packaged) in a container with a D-Bus session and checks the personal
+settings: the first run sets the font, `--yes` keeps every customization
+(including `lua/custom/` across `backup-replace` and `upgrade-in-place`), an
+interactive run can reset each one, and `--customize` applies its answers
+(driven by `expect`).
+
 CI (`.github/workflows/ci.yml`) runs the container test on debian:12,
-debian:13, ubuntu:22.04, ubuntu:24.04 and ubuntu:26.10, and the rollback test
-on debian:12 and ubuntu:22.04. Both scripts read `DOCKER_NETWORK` (default
-`host`) and `KEEP_LOGS_DIR` (copy the logs there).
+debian:13, ubuntu:22.04, ubuntu:24.04 and ubuntu:26.10, the rollback test on
+debian:12 and ubuntu:22.04, and the settings test on debian:12 and
+ubuntu:26.10. All three read `DOCKER_NETWORK` (default `host`) and
+`KEEP_LOGS_DIR` (copy the logs there).
 
 </details>
 
@@ -426,6 +509,10 @@ on debian:12 and ubuntu:22.04. Both scripts read `DOCKER_NETWORK` (default
 The leader key is **Space**: `<leader>f` means Space, then f. `<C-n>` means
 Ctrl+n. Leader mappings only work in the mode they are defined for, so they
 never fire while you type in insert mode.
+
+To change the leader key or any of these, run `./update.sh --customize` or edit
+`lua/custom/keymaps.lua`; see *Personal settings and --customize* under
+[Learn more](#learn-more). Your changes survive updates.
 
 **Try these first:**
 
