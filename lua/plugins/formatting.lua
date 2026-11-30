@@ -28,9 +28,12 @@ return {
         cpp = { 'clang-format' },
         go = { 'gofumpt' },
       },
+      -- Formatters that start Node or Python (prettier, markdownlint, djlint,
+      -- black) can take over a second on a cold start or a busy VM; at 500 ms
+      -- the save went through unformatted with a timeout warning.
       format_on_save = {
         lsp_format = 'fallback',
-        timeout_ms = 500,
+        timeout_ms = 2000,
       },
     }
 
@@ -38,7 +41,7 @@ return {
       conform.format {
         lsp_format = 'fallback',
         async = false,
-        timeout_ms = 1000,
+        timeout_ms = 3000,
       }
     end, { desc = 'Format file or selected range' })
   end,
