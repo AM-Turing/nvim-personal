@@ -1,7 +1,14 @@
 return {
   -- Mason package manager.
+  --
+  -- Mason is the single source of LSP servers, formatters, linters and debug adapters.
+  -- The package list lives in lua/nvim-personal/tools.lua (Mason registry names).
+  --
+  -- mason-lspconfig.nvim is intentionally not used: its `automatic_enable` would call
+  -- vim.lsp.enable() for every installed server, duplicating (and not honouring) the
+  -- explicit server table below, and `ensure_installed` is covered by mason-tool-installer.
   {
-    'williamboman/mason.nvim',
+    'mason-org/mason.nvim',
     dependencies = {
       'WhoIsSethDaniel/mason-tool-installer.nvim',
     },
@@ -17,81 +24,12 @@ return {
       }
 
       require('mason-tool-installer').setup {
-        ensure_installed = {
-          -- General / docs
-          'codespell',
-          'markdownlint',
-          'prettier',
-
-          -- Web / frontend
-          'eslint_d',
-
-          -- Python
-          'black',
-          'isort',
-          'pylint',
-          'ruff',
-
-          -- Lua
-          'luacheck',
-          'stylua',
-
-          -- Shell
-          'shellcheck',
-          'shfmt',
-
-          -- C / C++
-          'clang-format',
-          'clangd',
-          'cpplint',
-
-          -- Go
-          'gofumpt',
-          'golangci-lint',
-          'gopls',
-
-          -- Docker
-          'hadolint',
-
-          -- Data / config
-          'jsonlint',
-          'yamllint',
-
-          -- Terraform
-          'terraformls',
-        },
-      }
-    end,
-  },
-
-  -- Mason bridge for LSP servers.
-  {
-    'williamboman/mason-lspconfig.nvim',
-    dependencies = {
-      'williamboman/mason.nvim',
-    },
-    config = function()
-      require('mason-lspconfig').setup {
-        ensure_installed = {
-          'ansiblels',
-          'bashls',
-          'clangd',
-          'cssls',
-          'dockerls',
-          'gopls',
-          'html',
-          'intelephense',
-          'jdtls',
-          'jsonls',
-          'lua_ls',
-          'markdown_oxide',
-          'pyright',
-          'rust_analyzer',
-          'solargraph',
-          'terraformls',
-          'ts_ls',
-          'yamlls',
-          'zls',
+        ensure_installed = require('nvim-personal.tools').mason_packages,
+        -- The list holds Mason package names, so the lspconfig/dap name-mapping bridges are not needed.
+        integrations = {
+          ['mason-lspconfig'] = false,
+          ['mason-null-ls'] = false,
+          ['mason-nvim-dap'] = false,
         },
       }
     end,
@@ -108,8 +46,7 @@ return {
   {
     'neovim/nvim-lspconfig',
     dependencies = {
-      'williamboman/mason.nvim',
-      'williamboman/mason-lspconfig.nvim',
+      'mason-org/mason.nvim',
       'hrsh7th/cmp-nvim-lsp',
     },
     lazy = false,
@@ -130,13 +67,9 @@ return {
         terraformls = {},
         zls = {},
 
-        intelephense = {
-          settings = {
-            intelephense = {
-              filetypes = { 'php', 'html', 'css', 'javascript' },
-            },
-          },
-        },
+        -- Default filetypes (php only). Adding html/css/javascript would make intelephense
+        -- attach to plain web files alongside html/cssls/ts_ls.
+        intelephense = {},
 
         jdtls = {
           -- Mason's jdtls package normally provides the correct command.

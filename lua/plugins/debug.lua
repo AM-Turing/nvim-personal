@@ -8,7 +8,7 @@ return {
     'nvim-neotest/nvim-nio',
 
     -- Debug adapter management
-    'williamboman/mason.nvim',
+    'mason-org/mason.nvim',
     'jay-babu/mason-nvim-dap.nvim',
 
     -- Go debugging support
@@ -90,13 +90,10 @@ return {
     local dap = require 'dap'
     local dapui = require 'dapui'
 
+    -- Adapters (delve, debugpy) are installed by mason-tool-installer, see lua/nvim-personal/tools.lua.
+    -- mason-nvim-dap only wires up default adapter configs for the installed ones.
     require('mason-nvim-dap').setup {
-      automatic_installation = true,
       handlers = {},
-      ensure_installed = {
-        'delve',
-        'debugpy',
-      },
     }
 
     dapui.setup {
@@ -132,10 +129,12 @@ return {
       },
     }
 
-    -- Python debugging support through debugpy.
+    -- Python debugging support through Mason's debugpy (it ships its own venv).
+    local debugpy_python = vim.fn.stdpath 'data' .. '/mason/packages/debugpy/venv/bin/python'
+
     dap.adapters.python = {
       type = 'executable',
-      command = vim.fn.expand '~/.local/share/nvim/python/venv/bin/python',
+      command = debugpy_python,
       args = {
         '-m',
         'debugpy.adapter',
@@ -156,7 +155,7 @@ return {
             return project_venv
           end
 
-          return vim.fn.expand '~/.local/share/nvim/python/venv/bin/python'
+          return debugpy_python
         end,
       },
     }
