@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: shellcheck
-        run: shellcheck bootstrap.sh update.sh tests/container-test.sh tests/runtime-rollback-test.sh
+        run: shellcheck bootstrap.sh update.sh tests/*.sh
 
       - name: stylua
         uses: JohnnyMorganz/stylua-action@v5
@@ -84,4 +84,32 @@ jobs:
         with:
           name: rollback-logs-${{ strategy.job-index }}
           path: rollback-logs/
+          if-no-files-found: ignore
+
+  settings:
+    # Terminal font, login shell and lua/custom/ overrides: set on the first
+    # run, kept by --yes, reset on request, changed by --customize
+    # (tests/settings-test.sh; GNOME Terminal, plus Ptyxis on ubuntu:26.10).
+    name: personal settings ${{ matrix.image }}
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "ubuntu:26.10"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Keep, reset and customize settings in ${{ matrix.image }}
+        env:
+          KEEP_LOGS_DIR: ${{ github.workspace }}/settings-logs
+        run: tests/settings-test.sh "${{ matrix.image }}"
+
+      - name: Upload settings logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: settings-logs-${{ strategy.job-index }}
+          path: settings-logs/
           if-no-files-found: ignore
