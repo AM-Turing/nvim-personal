@@ -38,7 +38,7 @@ trap 'rm -rf "$work"' EXIT
 
 # Snapshot of the working tree, without the local-only files.
 git -C "$repo_root" ls-files -z --cached --others --exclude-standard |
-  grep -zv -e '^\.claude/' -e '^HANDOFF_PROMPT\.md$' |
+  grep -zv -e '^\.claude/' -e '^\.handoff/' -e '^HANDOFF_PROMPT\.md$' |
   tar -C "$repo_root" --null -T - -czf "$work/src.tgz"
 
 cat >"$work/run.sh" <<'EOF'
