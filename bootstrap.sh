@@ -1127,8 +1127,10 @@ font_installed() {
   fc-list : family 2>/dev/null | tr ',' '\n' | grep -qixF -- "$family"
 }
 
-# apply_terminal_font TERM FONT CURRENT: set FONT, remembering the font the
-# machine had before nvim-personal first changed it.
+# apply_terminal_font TERM FONT CURRENT: schedule FONT for TERM, remembering
+# the font the machine had before nvim-personal first changed it. The font is
+# set by apply_pending_fonts at the very end of the run.
+PENDING_FONTS=() # "TERM|FONT|CURRENT"
 apply_terminal_font() {
   local term="$1" font="$2" current="$3" label
   label="$(terminal_label "$term")"
@@ -1137,14 +1139,28 @@ apply_terminal_font() {
     return 1
   fi
   record_get "font.$term.previous" >/dev/null || record_set "font.$term.previous" "$current"
-  if set_terminal_font "$term" "$font"; then
-    record_set "font.$term" "$font"
-    SETTINGS_SUMMARY+=("$label: set to $font (was: $current)")
-    log "$label: $font (was: $current)"
-  else
-    fail_step "$label: could not set '$font'."
-    return 1
-  fi
+  PENDING_FONTS+=("$term|$font|$current")
+  SETTINGS_SUMMARY+=("$label: set to $font (was: $current)")
+}
+
+# A font change repaints every open window of that terminal at once, and a
+# terminal that was started before the font was installed can then draw only
+# boxes until it is reopened. So the fonts are set last, after the summary,
+# with a note the user can still read.
+apply_pending_fonts() {
+  ((${#PENDING_FONTS[@]} > 0)) || return 0
+  local entry term font current label
+  printf '\nSetting the terminal font now. If the text in this window turns into boxes,\nclose the window and open a new one: the new font then shows correctly.\n' >&2
+  for entry in "${PENDING_FONTS[@]}"; do
+    IFS='|' read -r term font current <<<"$entry"
+    label="$(terminal_label "$term")"
+    if set_terminal_font "$term" "$font"; then
+      record_set "font.$term" "$font"
+      log "$label: $font (was: $current)"
+    else
+      fail_step "$label: could not set '$font'; it is still '$current'."
+    fi
+  done
 }
 
 # Returns non-zero (with FONT_NOTE set) when no terminal can be configured.
@@ -1919,6 +1935,7 @@ main() {
   run_neovim_steps
   configure_personal_settings
   print_summary
+  apply_pending_fonts
 
   ((${#FAILURES[@]} == 0))
 }
