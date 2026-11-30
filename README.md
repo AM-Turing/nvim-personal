@@ -8,7 +8,7 @@ Keymaps are listed in [HOTKEYS.md](HOTKEYS.md).
 
 ## Supported systems
 
-- Debian 12 or 13, Ubuntu 22.04 or 24.04, on x86_64 (covered by the container
+- Debian 12 or 13, Ubuntu 22.04, 24.04 or 26.10, on x86_64 (covered by the container
   test matrix in `tests/container-test.sh` and CI).
 - arm64 is implemented but untested. Vivify is skipped there because it ships
   x86_64 binaries only.
@@ -255,8 +255,8 @@ tests/container-test.sh debian:13 user repo
 The arguments are `IMAGE [root|user] [repo|config]`. `repo` copies a checkout to
 `~/src/nvim-personal`. `config` clones into `~/.config/nvim`. The test copies
 the working tree as it is, so uncommitted changes are tested. The CI matrix
-(`.github/workflows/ci.yml`) covers debian:12, debian:13, ubuntu:22.04 and
-ubuntu:24.04.
+(`.github/workflows/ci.yml`) covers debian:12, debian:13, ubuntu:22.04,
+ubuntu:24.04 and ubuntu:26.10.
 
 Environment variables read by `tests/container-test.sh`:
 

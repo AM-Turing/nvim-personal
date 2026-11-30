@@ -41,6 +41,7 @@ jobs:
           - { image: "debian:13", as: user, location: repo }
           - { image: "ubuntu:22.04", as: user, location: repo }
           - { image: "ubuntu:24.04", as: root, location: repo }
+          - { image: "ubuntu:26.10", as: user, location: repo }
     steps:
       - uses: actions/checkout@v7
 

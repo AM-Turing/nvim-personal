@@ -6,7 +6,7 @@ set -euo pipefail
 # Run ./bootstrap.sh --yes in a fresh Docker container, then run it a second
 # time to check that a re-run on a bootstrapped machine is also clean.
 #
-#   IMAGE   debian:12, debian:13, ubuntu:22.04, ubuntu:24.04, ...
+#   IMAGE   debian:12, debian:13, ubuntu:22.04, ubuntu:24.04, ubuntu:26.10, ...
 #   root    run as root (no sudo installed, like the stock images)
 #   user    run as a non-root user with passwordless sudo
 #   repo    checkout at ~/src/nvim-personal (the usual clone-then-run flow)

@@ -6,7 +6,7 @@ set -euo pipefail
 # Install AM-Turing/nvim-personal on a Debian or Ubuntu machine, or update an
 # existing install (--update, which is what update.sh runs).
 #
-# Supported: Debian 12/13, Ubuntu 22.04/24.04 on x86_64 (tested) and arm64
+# Supported: Debian 12/13, Ubuntu 22.04/24.04/26.10 on x86_64 (tested) and arm64
 # (untested; Vivify is skipped there because it ships x86_64 binaries only).
 #
 # What it installs:
