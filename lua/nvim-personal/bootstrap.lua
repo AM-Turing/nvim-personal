@@ -51,7 +51,11 @@ function M.plugins()
     elseif not updating() then
       local lock = Lock.get(plugin)
       local info = Git.info(plugin.dir)
-      if lock and lock.commit and info and info.commit ~= lock.commit then
+      local branch = Git.get_branch(plugin)
+      if lock and lock.branch and branch and lock.branch ~= branch then
+        -- Restore checks out the locked commit even if it is on another branch.
+        table.insert(problems, ('%s: lazy-lock.json pins branch %s but the spec uses %s; regenerate the lockfile'):format(name, lock.branch, branch))
+      elseif lock and lock.commit and info and info.commit ~= lock.commit then
         table.insert(problems, ('%s: at %s, lockfile pins %s'):format(name, info.commit:sub(1, 7), lock.commit:sub(1, 7)))
       end
     end
@@ -186,7 +190,7 @@ function M.parsers()
   if #missing > 0 then
     out('Parsers missing after install: %s (see :TSLog)', table.concat(missing, ' '))
   end
-  out('Treesitter: %d/%d parsers installed', #wanted - #missing, #wanted)
+  out('\nTreesitter: %d/%d parsers installed', #wanted - #missing, #wanted)
   return #missing == 0
 end
 
