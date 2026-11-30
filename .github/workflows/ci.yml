@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: shellcheck and stylua
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: shellcheck
+        run: shellcheck bootstrap.sh update.sh tests/container-test.sh
+
+      - name: stylua
+        uses: JohnnyMorganz/stylua-action@v5
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          version: 2.5.2
+          args: --check .
+
+  bootstrap:
+    # Runs ./bootstrap.sh --yes twice in a fresh container per distro. The
+    # script's last headless step opens Markdown, Go, Lua and shell files and
+    # exits non-zero on any error message, so a broken config fails the job.
+    name: bootstrap ${{ matrix.image }} (${{ matrix.as }}, ${{ matrix.location }})
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "debian:12", as: root, location: config }
+          - { image: "debian:13", as: user, location: repo }
+          - { image: "ubuntu:22.04", as: user, location: repo }
+          - { image: "ubuntu:24.04", as: root, location: repo }
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Bootstrap twice in ${{ matrix.image }}
+        env:
+          KEEP_LOGS_DIR: ${{ github.workspace }}/bootstrap-logs
+        run: tests/container-test.sh "${{ matrix.image }}" "${{ matrix.as }}" "${{ matrix.location }}"
+
+      - name: Upload bootstrap logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bootstrap-logs-${{ strategy.job-index }}
+          path: bootstrap-logs/
+          if-no-files-found: ignore
